@@ -267,7 +267,7 @@ class _ReportFiltersState extends State<_ReportFiltersScreen> {
       if (row['isDeleted'] == true) continue;
       final belongs = requested.isEmpty
           ? row['municipalityCoordinatorId'] == user.id
-          : [row['municipalityName'], row['municipality'], row['municipalityId']].contains(requested);
+          : lastSnapshot?.municipalityDirectory?.matches(row, requested) == true;
       final council = '${row['councilName'] ?? row['councilId'] ?? ''}'.trim();
       if (belongs && council.isNotEmpty) councils.add(council);
     }
@@ -628,9 +628,7 @@ class _ReportFiltersState extends State<_ReportFiltersScreen> {
       final groupName = '${e['groupName'] ?? e['name'] ?? e['groupId'] ?? ''}'.trim();
       if (groupName.isEmpty) continue;
       if (municipality != null && municipality!.isNotEmpty) {
-        final municipalityName = '${e['municipalityName'] ?? e['municipality'] ?? ''}'.trim();
-        final municipalityId = '${e['municipalityId'] ?? ''}'.trim();
-        if (municipalityName != municipality && municipalityId != municipality) continue;
+        if (lastSnapshot?.municipalityDirectory?.matches(e, municipality) != true) continue;
       }
       values.add(groupName);
     }

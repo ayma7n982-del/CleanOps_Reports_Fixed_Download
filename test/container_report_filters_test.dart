@@ -114,7 +114,7 @@ void main() {
     expect(snapshot.containerRecords.map((r) => r['id']), ['c1']);
     expect(snapshot.containersTotal, 1);
     expect(snapshot.containersFull, 1);
-    expect(snapshot.availableMunicipalities, ['m1']);
+    expect(snapshot.availableMunicipalities, isEmpty);
     final csv = utf8.decode(report.buildOperationalCsvBytes(snapshot));
     expect(csv, contains('MAIN'));
     expect(csv, contains('ممتلئة'));
@@ -169,6 +169,31 @@ void main() {
       expect(snapshot.tripRecords.single['id'], 't1');
     },
   );
+
+  test('municipality picker merges names and resolves scoped legacy IDs', () async {
+    const legacyId = 'YNrS6q4JxZh6Y28cSka1';
+    data.operations = [
+      for (final fields in [
+        {'municipalityId': legacyId},
+        {'municipalityName': 'بلديه بني سهيلا', 'municipalityId': legacyId},
+        {'municipalityName': 'بني سهيلا'},
+        {'municipalityName': 'Bani Suhaila'},
+        {'municipalityName': 'all'},
+        {'municipalityName': 'assigned_only'},
+        {'municipalityName': 'Smoke Municipality'},
+        {'municipalityId': 'unmapped'},
+        {'municipalityName': 'رفح', 'groupId': 'other'},
+      ])
+        {'_entity': 'trip', 'groupId': 'g1', 'createdAt': '2026-11-01', ...fields},
+    ];
+    final snapshot = await ReportService(data).load(
+      user: supervisor, reportType: 'trips', municipality: 'بلدية بني سهيلا',
+      startDate: DateTime(2026, 11), endDate: DateTime(2026, 11),
+    );
+    expect(snapshot.availableMunicipalities, ['بلدية بني سهيلا']);
+    expect(snapshot.tripsByMunicipality, {'بلدية بني سهيلا': 4});
+    expect(snapshot.trips, 4);
+  });
 
   test('not updated today and month-to-date presets have clear boundaries', () {
     final now = DateTime(2026, 11, 2, 12);

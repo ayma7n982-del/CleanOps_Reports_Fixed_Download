@@ -17,6 +17,7 @@ import 'data_service.dart';
 import 'pdf_file_saver.dart';
 import 'report_pdf_template.dart';
 import 'report_content.dart';
+import 'report_municipalities.dart';
 import 'report_ratios.dart';
 import 'trip_lifecycle.dart';
 
@@ -89,6 +90,7 @@ class ReportSnapshot {
   final Map<String, int> emergenciesByGroup;
   final Map<String, int> containerByStatus;
   final List<String> availableMunicipalities;
+  final ReportMunicipalities? municipalityDirectory;
   final String search, containerStatus;
   final List<Map<String, dynamic>> containerRecords, tripRecords;
   final String reportId;
@@ -132,6 +134,7 @@ class ReportSnapshot {
     this.archivedCompletedTrips,
     this.ratioInsights = const [],
     this.availableMunicipalities = const [],
+    this.municipalityDirectory,
     this.search = '', this.containerStatus = 'all',
     this.containerRecords = const [], this.tripRecords = const [],
   });
@@ -255,8 +258,59 @@ class ReportService {
         }
       } catch (_) { /* Keep explicitly tagged cached records usable offline. */ }
     }
+    final directory = ReportMunicipalities();
     for (final row in cached) {
+      if (row['isDeleted'] != true && _inScope(row, user)) directory.register(row);
       if (_inScope(row, user)) addCycleAliases('${row['cycleId'] ?? ''}', '${row['cycleName'] ?? ''}');
+    }
+
+    var containerSource = data.store.cachedContainers();
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        Query<Map<String, dynamic>> containersQuery =
+            FirebaseFirestore.instance.collection('containers');
+        if (user?.role == 'worker' || user?.role == 'group_supervisor') {
+          final groupId = (user?.groupId ?? '').trim();
+          if (groupId.isEmpty) throw StateError('لا توجد مجموعة مرتبطة بالحساب.');
+          containersQuery = containersQuery.where('groupId', isEqualTo: groupId);
+        } else if (user?.role == 'municipality_coordinator') {
+          containersQuery = containersQuery.where('municipalityId',
+              isEqualTo: user!.id);
+        }
+        final snap = await readSource('containers', containersQuery);
+        containerSource = snap.docs.map((d) => <String, dynamic>{'id': d.id, ...d.data()}).toList();
+      } catch (_) {}
+    }
+    final containerMap = {for (final m in containerSource) '${m['id']}': m};
+    final pendingContainerIds = data.queue.where((q) => q.entity == 'container').map((q) {
+      try { return '${(jsonDecode(q.payload) as Map)['id']}'; } catch (_) { return ''; }
+    }).toSet();
+    for (final local in data.store.cachedContainers()) {
+      if (pendingContainerIds.contains('${local['id']}')) containerMap['${local['id']}'] = local;
+    }
+    final visibleContainers = <Map<String, dynamic>>[];
+    for (final m in containerMap.values) {
+      if (m['isDeleted'] == true) continue;
+      final mun='${m['municipalityName'] ?? m['municipalityId'] ?? 'غير محددة'}';
+      if (user == null || !const ['donor_manager', 'jsc_coordinator', 'municipality_coordinator', 'group_supervisor', 'worker'].contains(user.role)) continue;
+      if (user != null) {
+        final rowGroup = '${m['groupId'] ?? m['groupName'] ?? ''}'.trim();
+        final rowOwner = '${m['municipalityCoordinatorId'] ?? m['reportedBy'] ?? ''}'.trim();
+        if (user.role == 'worker' || user.role == 'group_supervisor') {
+          if ((user.groupId ?? '').trim().isEmpty || rowGroup != user.groupId!.trim()) continue;
+        } else if (user.role == 'municipality_coordinator') {
+          final scope = user.scope.trim();
+          final belongsByOwner = rowOwner == user.id || '${m['municipalityId'] ?? ''}' == user.id;
+          final belongsByName = scope.isNotEmpty && scope != 'all' && scope != 'assigned_only' && (mun == scope || '${m['municipalityId'] ?? ''}' == scope);
+          if (!belongsByOwner && !belongsByName) continue;
+        } else if (user.role == 'jsc_coordinator') {
+          final scope = user.scope.trim();
+          final council = '${m['councilName'] ?? m['councilId'] ?? ''}'.trim();
+          if (scope.isEmpty || scope == 'all' || scope == 'assigned_only' || (council != scope && mun != scope)) continue;
+        }
+      }
+      directory.register(m);
+      visibleContainers.add(m);
     }
 
     // Firestore permits user-list queries only to management, and restricts
@@ -273,13 +327,19 @@ class ReportService {
               .limit(1000);
         }
         final userSnap = await readSource('users', usersQuery);
+        for (final doc in userSnap.docs) {
+          final row = doc.data();
+          if (row['isActive'] != false && _inScope(row, user)) {
+            directory.register(row, coordinatorId: row['role'] == 'municipality_coordinator' ? doc.id : null);
+          }
+        }
         for (final d in userSnap.docs) {
           final m = d.data();
           if (m['isActive'] == false || !_inScope(m, user)) continue;
-          final mun = '${m['municipalityName'] ?? m['municipality'] ?? m['scope'] ?? 'غير محددة'}';
+          final mun = directory.label(m, profile: true) ?? 'غير محددة';
           final grp = '${m['groupName'] ?? m['groupId'] ?? 'غير محددة'}';
           if (mun != 'غير محددة') availableMunicipalities.add(mun);
-          if (!_matchesFilters(m, municipality: municipality, group: group, cycle: cycle, cycleAliases: cycleAliases)) continue;
+          if (!_matchesFilters(directory, m, profile: true, municipality: municipality, group: group, cycle: cycle, cycleAliases: cycleAliases)) continue;
           if (mun != 'غير محددة') municipalities.add(mun);
           if (grp != 'غير محددة' && grp.isNotEmpty) groups.add(grp);
           final role = '${m['role'] ?? ''}';
@@ -292,15 +352,15 @@ class ReportService {
     // Long custom cycles must not silently use only the first 1000 records.
     for (final m in cached) {
       if (m['isDeleted'] == true || !_inDateRange(m, start, end) || !_inScope(m, user)) continue;
-      final location = '${m['municipalityName'] ?? m['municipality'] ?? m['municipalityId'] ?? ''}'.trim();
-      if (location.isNotEmpty) availableMunicipalities.add(location);
+      final location = directory.label(m);
+      if (location != null) availableMunicipalities.add(location);
       if (!ReportRecordFilters.matchesSearch(m, search)) continue;
       if (cycleAliases.isNotEmpty && ['trip', 'trips', 'attendance'].contains(m['_entity']) &&
-          _matchesFilters(m, municipality: municipality, group: group) &&
+          _matchesFilters(directory, m, municipality: municipality, group: group) &&
           '${m['cycleId'] ?? ''}'.isEmpty && '${m['cycleName'] ?? ''}'.isEmpty) {
         sourceMayBeIncomplete = true;
       }
-      if (!_matchesFilters(m, municipality: municipality, group: group, cycle: cycle, cycleAliases: cycleAliases)) continue;
+      if (!_matchesFilters(directory, m, municipality: municipality, group: group, cycle: cycle, cycleAliases: cycleAliases)) continue;
       final rawEntity = '${m['_entity'] ?? ''}';
       final entity = rawEntity == 'report' ? '${m['reportKind'] ?? 'report'}' : rawEntity;
       if (reportType == 'trips' && entity != 'trip' && entity != 'trips') continue;
@@ -312,7 +372,7 @@ class ReportService {
       if (cycleKey.isNotEmpty) cycleKeys.add(cycleIdsByName[cycleKey] ?? cycleKey);
       if (reportType == 'municipalities' && !['municipality', 'trip', 'trips', 'attendance', 'work_report'].contains(entity)) continue;
       if (reportType == 'groups' && !['group', 'trip', 'trips', 'attendance', 'work_report'].contains(entity)) continue;
-      final mun = '${m['municipalityName'] ?? m['municipality'] ?? m['municipalityId'] ?? 'غير محددة'}';
+      final mun = directory.label(m) ?? 'غير محددة';
       final grp = '${m['groupName'] ?? m['groupId'] ?? 'غير محددة'}';
       if (grp != 'غير محددة') groups.add(grp);
       if (mun != 'غير محددة') municipalities.add(mun);
@@ -351,58 +411,17 @@ class ReportService {
       else if (entity == 'landfill_status') { final c=(m['capacity'] as num?)?.toDouble(); if(c!=null) landfill=math.max(landfill,c.clamp(0.0,1.0).toDouble()); }
     }
 
-    var containerSource = data.store.cachedContainers();
-    if (Firebase.apps.isNotEmpty) {
-      try {
-        Query<Map<String, dynamic>> containersQuery =
-            FirebaseFirestore.instance.collection('containers');
-        if (user?.role == 'worker' || user?.role == 'group_supervisor') {
-          final groupId = (user?.groupId ?? '').trim();
-          if (groupId.isEmpty) throw StateError('لا توجد مجموعة مرتبطة بالحساب.');
-          containersQuery = containersQuery.where('groupId', isEqualTo: groupId);
-        } else if (user?.role == 'municipality_coordinator') {
-          containersQuery = containersQuery.where('municipalityId',
-              isEqualTo: user!.id);
-        }
-        final snap = await readSource('containers', containersQuery);
-        containerSource = snap.docs.map((d) => <String, dynamic>{'id': d.id, ...d.data()}).toList();
-      } catch (_) {}
-    }
-    final containerMap = {for (final m in containerSource) '${m['id']}': m};
-    final pendingContainerIds = data.queue.where((q) => q.entity == 'container').map((q) {
-      try { return '${(jsonDecode(q.payload) as Map)['id']}'; } catch (_) { return ''; }
-    }).toSet();
-    for (final local in data.store.cachedContainers()) {
-      if (pendingContainerIds.contains('${local['id']}')) containerMap['${local['id']}'] = local;
-    }
     {
-        for (final m in containerMap.values) {
-          if (m['isDeleted'] == true) continue;
-          final mun='${m['municipalityName'] ?? m['municipalityId'] ?? 'غير محددة'}'; final grp='${m['groupName'] ?? m['groupId'] ?? 'غير محددة'}';
-          if (user == null || !const ['donor_manager', 'jsc_coordinator', 'municipality_coordinator', 'group_supervisor', 'worker'].contains(user.role)) continue;
-          if (user != null) {
-            final rowGroup = '${m['groupId'] ?? m['groupName'] ?? ''}'.trim();
-            final rowOwner = '${m['municipalityCoordinatorId'] ?? m['reportedBy'] ?? ''}'.trim();
-            if (user.role == 'worker' || user.role == 'group_supervisor') {
-              if ((user.groupId ?? '').trim().isEmpty || rowGroup != user.groupId!.trim()) continue;
-            } else if (user.role == 'municipality_coordinator') {
-              final scope = user.scope.trim();
-              final belongsByOwner = rowOwner == user.id || '${m['municipalityId'] ?? ''}' == user.id;
-              final belongsByName = scope.isNotEmpty && scope != 'all' && scope != 'assigned_only' && (mun == scope || '${m['municipalityId'] ?? ''}' == scope);
-              if (!belongsByOwner && !belongsByName) continue;
-            } else if (user.role == 'jsc_coordinator') {
-              final scope = user.scope.trim();
-              final council = '${m['councilName'] ?? m['councilId'] ?? ''}'.trim();
-              if (scope.isEmpty || scope == 'all' || scope == 'assigned_only' || (council != scope && mun != scope)) continue;
-            }
-          }
-          if (mun != 'غير محددة') availableMunicipalities.add(mun);
-          if (!_matchesFilters(m, municipality: municipality, group: group)) continue;
+        for (final m in visibleContainers) {
+          final grp = '${m['groupName'] ?? m['groupId'] ?? 'غير محددة'}';
+          final label = directory.label(m) ?? 'غير محددة';
+          if (label != 'غير محددة') availableMunicipalities.add(label);
+          if (!_matchesFilters(directory, m, municipality: municipality, group: group)) continue;
           if (!ReportRecordFilters.matchesSearch(m, search) || !ReportRecordFilters.matchesContainerStatus(m, containerStatus, now)) continue;
           containerRecords.add(Map<String, dynamic>.from(m));
-          if (mun != 'غير محددة') municipalities.add(mun);
+          if (label != 'غير محددة') municipalities.add(label);
           if (grp != 'غير محددة') groups.add(grp);
-          containersTotal++; containersByMunicipality[mun]=(containersByMunicipality[mun]??0)+1; containersByGroup[grp]=(containersByGroup[grp]??0)+1;
+          containersTotal++; containersByMunicipality[label]=(containersByMunicipality[label]??0)+1; containersByGroup[grp]=(containersByGroup[grp]??0)+1;
           final status='${m['status']??'unknown'}'; containerByStatus[status]=(containerByStatus[status]??0)+1;
           if(status=='full') containersFull++; else if(status=='partial') containersPartial++; else if(status=='empty') containersEmpty++;
           if('${m['issueStatus']??'none'}' != 'none' && '${m['issueStatus']}' != 'verified_resolved') containerIssues++;
@@ -415,7 +434,7 @@ class ReportService {
         for (final d in dumpSnap.docs) {
           final m = d.data();
           final mun = '${m['municipalityName'] ?? m['municipality'] ?? m['municipalityId'] ?? 'غير محددة'}';
-          if (municipality != null && municipality.isNotEmpty && mun != municipality && '${m['municipalityId']}' != municipality) continue;
+          if (!directory.matches(m, municipality)) continue;
           if (user != null) {
             if ((user.role == 'worker' || user.role == 'group_supervisor')) continue;
             if (user.role == 'municipality_coordinator') {
@@ -429,12 +448,16 @@ class ReportService {
             }
           }
           dumpsites++;
-          if (mun != 'غير محددة') municipalities.add(mun);
+          final label = directory.label(m);
+          if (label != null) municipalities.add(label);
         }
       } catch (_) {}
     }
 
-    if (user?.role == 'municipality_coordinator' && user!.scope.trim().isNotEmpty && user.scope != 'assigned_only' && user.scope != 'all') municipalities.add(user.scope.trim());
+    if (user?.role == 'municipality_coordinator' && user!.scope.trim().isNotEmpty && user.scope != 'assigned_only' && user.scope != 'all') {
+      final label = directory.label({'scope': user.scope}, profile: true);
+      if (label != null) municipalities.add(label);
+    }
     if (reportType == 'cycles') cycleCount = cycleKeys.length;
     final spanDays = DateTime.utc(end.year, end.month, end.day)
         .difference(DateTime.utc(start.year, start.month, start.day)).inDays + 1;
@@ -443,7 +466,7 @@ class ReportService {
     final ratioCurrent = <Map<String, dynamic>>[], ratioPrevious = <Map<String, dynamic>>[];
     for (final record in cached) {
       if (record['isDeleted'] == true || !_inScope(record, user) ||
-          !_matchesFilters(record, municipality: municipality, group: group, cycle: cycle, cycleAliases: cycleAliases) ||
+          !_matchesFilters(directory, record, municipality: municipality, group: group, cycle: cycle, cycleAliases: cycleAliases) ||
           !ReportRecordFilters.matchesSearch(record, search)) continue;
       if (_inDateRange(record, start, end)) ratioCurrent.add(record);
       if (_inDateRange(record, previousStart, previousEnd)) ratioPrevious.add(record);
@@ -454,7 +477,7 @@ class ReportService {
       final targetGroups = cached.where((r) => r['_entity'] == 'group' && r['isDeleted'] != true &&
         r['isActive'] != false && !['inactive', 'deleted', 'frozen'].contains(r['status']) &&
         _inScope({...r, 'groupId': r['groupId'] ?? r['id']}, user) &&
-        _matchesFilters(r, municipality: municipality, group: group, cycle: cycle, cycleAliases: cycleAliases)).toList();
+        _matchesFilters(directory, r, municipality: municipality, group: group, cycle: cycle, cycleAliases: cycleAliases)).toList();
       final targetGroupKeys = {for (final r in targetGroups)
         for (final key in ['id', 'groupId', 'name', 'groupName'])
           if ('${r[key] ?? ''}'.isNotEmpty) '${r[key]}'};
@@ -475,12 +498,12 @@ class ReportService {
     if (municipality != null && municipality.isNotEmpty && !municipalityNames.contains(municipality)) municipalityNames.insert(0, municipality);
     final snapshotId = reportId == null ? 'CO-${now.microsecondsSinceEpoch}'
         : const Uuid().v5(Uuid.NAMESPACE_URL, jsonEncode([reportId, search, containerStatus, reportType, municipality, group, cycle, start.toIso8601String(), end.toIso8601String()]));
-    return ReportSnapshot(ratioInsights: ratioInsights, trips: trips, alternativeTrips: alternativeTrips, attendance: attendance, absence: absence, ppeCompliant: ppe, emergencies: emergencies, emergencyOpen: emergencyOpen, emergencySecured: emergencySecured, landfillCapacity: landfill, heavyMachineryHours: heavyMachineryHours, tripsByGroup: byGroup, tripsByDay: Map<String, int>.fromEntries(sortedDays), attendanceByGroup: attendanceByGroup, ppeByGroup: ppeByGroup, emergenciesByGroup: emergenciesByGroup, containerByStatus: containerByStatus, containersTotal: containersTotal, containersFull: containersFull, containersPartial: containersPartial, containersEmpty: containersEmpty, containerIssues: containerIssues, workers: workers.length, supervisors: supervisors.length, groups: groups.length, municipalities: municipalities.length, dumpsites: dumpsites, cycleCount: cycleCount, municipalityNames: municipalityNames, tripsByMunicipality: tripsByMunicipality, attendanceByMunicipality: attendanceByMunicipality, absenceByGroup: absenceByGroup, containersByMunicipality: containersByMunicipality, containersByGroup: containersByGroup, cycles: cycles, selectedMunicipality: municipality, selectedGroup: group, selectedCycle: cycle, reportType: reportType, reportId: snapshotId, sourceMayBeIncomplete: sourceMayBeIncomplete, availableMunicipalities: locationOptions, search: search, containerStatus: containerStatus, containerRecords: containerRecords, tripRecords: tripRecords, periodLabel: reportType == 'containers' ? 'آخر حالة مسجلة للحاويات' : '${DateFormat('yyyy-MM-dd').format(start)} → ${DateFormat('yyyy-MM-dd').format(end)}', generatedAt: now);
+    return ReportSnapshot(ratioInsights: ratioInsights, trips: trips, alternativeTrips: alternativeTrips, attendance: attendance, absence: absence, ppeCompliant: ppe, emergencies: emergencies, emergencyOpen: emergencyOpen, emergencySecured: emergencySecured, landfillCapacity: landfill, heavyMachineryHours: heavyMachineryHours, tripsByGroup: byGroup, tripsByDay: Map<String, int>.fromEntries(sortedDays), attendanceByGroup: attendanceByGroup, ppeByGroup: ppeByGroup, emergenciesByGroup: emergenciesByGroup, containerByStatus: containerByStatus, containersTotal: containersTotal, containersFull: containersFull, containersPartial: containersPartial, containersEmpty: containersEmpty, containerIssues: containerIssues, workers: workers.length, supervisors: supervisors.length, groups: groups.length, municipalities: municipalities.length, dumpsites: dumpsites, cycleCount: cycleCount, municipalityNames: municipalityNames, tripsByMunicipality: tripsByMunicipality, attendanceByMunicipality: attendanceByMunicipality, absenceByGroup: absenceByGroup, containersByMunicipality: containersByMunicipality, containersByGroup: containersByGroup, cycles: cycles, selectedMunicipality: municipality, selectedGroup: group, selectedCycle: cycle, reportType: reportType, reportId: snapshotId, sourceMayBeIncomplete: sourceMayBeIncomplete, availableMunicipalities: locationOptions, municipalityDirectory: directory, search: search, containerStatus: containerStatus, containerRecords: containerRecords, tripRecords: tripRecords, periodLabel: reportType == 'containers' ? 'آخر حالة مسجلة للحاويات' : '${DateFormat('yyyy-MM-dd').format(start)} → ${DateFormat('yyyy-MM-dd').format(end)}', generatedAt: now);
   }
 
-  bool _matchesFilters(Map<String,dynamic> m, {String? municipality, String? group, String? cycle, Set<String> cycleAliases = const {}}) {
-    final mun='${m['municipalityName'] ?? m['municipality'] ?? m['municipalityId'] ?? ''}'; final grp='${m['groupName'] ?? m['groupId'] ?? ''}'; final cyc='${m['cycleName'] ?? m['cycleId'] ?? ''}';
-    if(municipality != null && municipality.isNotEmpty && mun != municipality && '${m['municipalityId']}' != municipality) return false;
+  bool _matchesFilters(ReportMunicipalities directory, Map<String,dynamic> m, {String? municipality, String? group, String? cycle, Set<String> cycleAliases = const {}, bool profile = false}) {
+    final grp='${m['groupName'] ?? m['groupId'] ?? ''}'; final cyc='${m['cycleName'] ?? m['cycleId'] ?? ''}';
+    if (!directory.matches(m, municipality, profile: profile)) return false;
     if(group != null && group.isNotEmpty && grp != group && '${m['groupId']}' != group) return false;
     if (cycle != null && cycle.isNotEmpty && cyc != cycle && '${m['cycleId']}' != cycle &&
         !cycleAliases.contains(cyc) && !cycleAliases.contains('${m['cycleId'] ?? ''}')) return false;
