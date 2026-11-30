@@ -25,21 +25,124 @@ import 'work_reports_dashboard.dart';
 import 'report_branding_settings_screen.dart';
 import 'report_approval_screen.dart';
 
-class ReportsCenterScreen extends StatefulWidget {
+class ReportsCenterScreen extends StatelessWidget {
   final bool embedded;
   const ReportsCenterScreen({super.key, this.embedded = false});
-  @override State<ReportsCenterScreen> createState() => _ReportsCenterState();
+
+  @override
+  Widget build(BuildContext context) {
+    final rtl = context.watch<LocaleController>().isArabic;
+    return Directionality(
+      textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+      child: Scaffold(
+        appBar: embedded ? null : AppBar(bottom: const AppNavigationBar(), title: const AppText('التقارير')),
+        body: ListView(
+          padding: const EdgeInsets.all(14),
+          children: [
+            _reportShortcuts(context),
+            const SizedBox(height: 12),
+            _specializedReports(context),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _reportShortcuts(BuildContext context) {
+    const reports = <(String, String, String, String, IconData)>[
+      ('all', 'نظرة عامة', 'ملخص المؤشرات', 'reports', Icons.dashboard_customize_rounded),
+      ('trips', 'الترحيلات', 'رحلات نقل النفايات', 'trips', Icons.local_shipping_outlined),
+      ('containers', 'الحاويات', 'الحالة والامتلاء', 'containers', Icons.delete_sweep_outlined),
+      ('absence', 'الحضور والغياب', 'السجلات ونسب الالتزام', 'attendance', Icons.fact_check_outlined),
+      ('work', 'العمل والتشغيل', 'الأنشطة اليومية', 'operations', Icons.assignment_turned_in_outlined),
+      ('municipalities', 'البلديات', 'النتائج حسب البلدية', 'dumpsite', Icons.location_city_outlined),
+      ('groups', 'المجموعات', 'النتائج حسب المجموعة', 'workers', Icons.groups_outlined),
+      ('cycles', 'دورات العمل', 'المتابعة حسب الدورة', 'cycle', Icons.event_repeat_outlined),
+    ];
+    return AiSectionCard(
+      title: '1. اختر نوع التقرير',
+      feature: 'reports',
+      child: EcoShortcutGrid(cards: [
+        for (final item in reports)
+          EcoShortcutCard(
+            title: item.$2,
+            subtitle: item.$3,
+            feature: item.$4,
+            icon: item.$5,
+            onTap: () => Navigator.push(context, MaterialPageRoute<void>(
+              builder: (_) => _ReportFiltersScreen(reportType: item.$1),
+            )),
+          ),
+      ]),
+    );
+  }
+
+  Widget _specializedReports(BuildContext context) {
+    final cards = <Widget>[
+      EcoShortcutCard(
+        title: 'سجل الحضور والإجازات',
+        subtitle: 'عرض السجلات اليومية والتفاصيل',
+        feature: 'attendance',
+        icon: Icons.fact_check_outlined,
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AttendanceReportsHomeScreen())),
+      ),
+      EcoShortcutCard(
+        title: 'التقرير الشهري',
+        subtitle: 'تقويم الحضور والغياب للشهر',
+        feature: 'attendance',
+        icon: Icons.calendar_month_outlined,
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MonthlyAttendanceReportScreen())),
+      ),
+      EcoShortcutCard(
+        title: 'تقارير العمل اليومية',
+        subtitle: 'المسودات والتقارير المرسلة',
+        feature: 'reports',
+        icon: Icons.assignment_turned_in_outlined,
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkReportsDashboard())),
+      ),
+      EcoShortcutCard(
+        title: 'اعتماد التقارير',
+        subtitle: 'المراجعة وحالة الموافقة',
+        feature: 'reports',
+        icon: Icons.verified_outlined,
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportApprovalScreen())),
+      ),
+      if (const ['jsc_coordinator','donor_manager'].contains(context.watch<AuthService>().currentUser?.role))
+        EcoShortcutCard(
+          title: 'هوية التقرير',
+          subtitle: 'الشعارات وأسماء الجهات',
+          feature: 'settings',
+          icon: Icons.branding_watermark_outlined,
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportBrandingSettingsScreen())),
+        ),
+    ];
+    return AiSectionCard(
+      title: 'سجلات وتقارير متخصصة',
+      subtitle: 'أدوات تفصيلية مستقلة عند الحاجة.',
+      feature: 'reports',
+      child: EcoShortcutGrid(cards: cards, maxColumns: 3),
+    );
+  }
+
 }
 
-class _ReportsCenterState extends State<ReportsCenterScreen> {
+class _ReportFiltersScreen extends StatefulWidget {
+  final String reportType;
+  const _ReportFiltersScreen({required this.reportType});
+
+  @override
+  State<_ReportFiltersScreen> createState() => _ReportFiltersState();
+}
+
+class _ReportFiltersState extends State<_ReportFiltersScreen> {
   late Future<ReportSnapshot> future;
   int days = 30;
   int _recordsPage = 0;
   static const _recordsPageSize = 25;
-  bool _compareMunicipalities = false;
+  late bool _compareMunicipalities = reportType == 'municipalities';
   DateTime startDate = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
   DateTime endDate = DateTime.now();
-  String reportType = 'all';
+  String get reportType => widget.reportType;
   String search = '', containerStatus = 'all';
   final searchController = TextEditingController();
   Timer? searchTimer;
@@ -185,14 +288,10 @@ class _ReportsCenterState extends State<ReportsCenterScreen> {
     final rtl = context.watch<LocaleController>().isArabic;
     context.watch<DataService>();
     return Directionality(textDirection: rtl ? TextDirection.rtl : TextDirection.ltr, child: Scaffold(
-      appBar: widget.embedded ? null : AppBar(bottom: const AppNavigationBar(), title: const AppText('التقارير')),
-      bottomNavigationBar: widget.embedded ? null : _quickPreview(),
+      appBar: AppBar(bottom: const AppNavigationBar(), title: AppText(_title())),
+      bottomNavigationBar: _quickPreview(),
       body: RefreshIndicator(onRefresh: () async { _refreshSource(); await future; }, child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 120), children: [
-          _hero(lastSnapshot),
-          const SizedBox(height: 12),
-          _reportTabs(),
-          const SizedBox(height: 12),
           _filters(lastSnapshot),
           const SizedBox(height: 12),
           FutureBuilder<ReportSnapshot>(future: future, builder: (context, snap) {
@@ -208,47 +307,6 @@ class _ReportsCenterState extends State<ReportsCenterScreen> {
 
   @override
   void dispose() { searchTimer?.cancel(); searchController.dispose(); super.dispose(); }
-
-  void _selectReport(String value) {
-    searchTimer?.cancel();
-    setState(() {
-      reportType = value; search = ''; searchController.clear();
-      _compareMunicipalities = value == 'municipalities';
-      if (value != 'containers') containerStatus = 'all';
-      if (value == 'containers') cycle = null;
-      _reload();
-    });
-  }
-
-  Widget _reportTabs() {
-    const reports = <(String, String, String, String, IconData)>[
-      ('all', 'نظرة عامة', 'ملخص المؤشرات', 'reports', Icons.dashboard_customize_rounded),
-      ('trips', 'الترحيلات', 'رحلات نقل النفايات', 'trips', Icons.local_shipping_outlined),
-      ('containers', 'الحاويات', 'الحالة والامتلاء', 'containers', Icons.delete_sweep_outlined),
-      ('absence', 'الحضور والغياب', 'السجلات ونسب الالتزام', 'attendance', Icons.fact_check_outlined),
-      ('work', 'العمل والتشغيل', 'الأنشطة اليومية', 'operations', Icons.assignment_turned_in_outlined),
-      ('municipalities', 'البلديات', 'النتائج حسب البلدية', 'dumpsite', Icons.location_city_outlined),
-      ('groups', 'المجموعات', 'النتائج حسب المجموعة', 'workers', Icons.groups_outlined),
-      ('cycles', 'دورات العمل', 'المتابعة حسب الدورة', 'cycle', Icons.event_repeat_outlined),
-    ];
-    return AiSectionCard(
-      title: '1. اختر نوع التقرير',
-      feature: 'reports',
-      child: EcoShortcutGrid(cards: [
-        for (final item in reports)
-          EcoShortcutCard(
-            title: item.$2,
-            subtitle: item.$3,
-            feature: item.$4,
-            icon: item.$5,
-            selected: reportType == item.$1,
-            onTap: () {
-              if (reportType != item.$1) _selectReport(item.$1);
-            },
-          ),
-      ]),
-    );
-  }
 
   Widget _body(ReportSnapshot s) {
     final u = context.read<AuthService>().currentUser!;
@@ -274,8 +332,6 @@ class _ReportsCenterState extends State<ReportsCenterScreen> {
       ],
       const SizedBox(height: 12),
       _actions(s, u),
-      const SizedBox(height: 12),
-      _specializedReports(),
     ]);
   }
 
@@ -310,76 +366,6 @@ class _ReportsCenterState extends State<ReportsCenterScreen> {
             child: Text(english ? 'Next' : 'التالي')),
       ]),
     ])));
-  }
-
-  Widget _hero(ReportSnapshot? s) => Container(
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(22),
-      gradient: const LinearGradient(colors: [Color(0xFF123640), Color(0xFF087F78)]),
-    ),
-    child: Row(children: [
-      const Icon(Icons.auto_graph_rounded, color: Color(0xFFE1B660), size: 36),
-      const SizedBox(width: 14),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const AppText('المشهد التشغيلي', style: TextStyle(
-            color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
-        const AppText('مؤشرات ورسوم من السجلات التي تسمح بها صلاحياتك',
-            style: TextStyle(color: Color(0xFFD0E8E1))),
-        const SizedBox(height: 6),
-        AppText(s?.periodLabel ?? _periodPresetLabel(),
-            style: const TextStyle(color: Color(0xFFFFDA90))),
-      ])),
-      IconButton(onPressed: _refreshSource,
-          icon: const Icon(Icons.refresh, color: Colors.white)),
-    ]),
-  );
-
-  Widget _specializedReports() {
-    final cards = <Widget>[
-      EcoShortcutCard(
-        title: 'سجل الحضور والإجازات',
-        subtitle: 'عرض السجلات اليومية والتفاصيل',
-        feature: 'attendance',
-        icon: Icons.fact_check_outlined,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AttendanceReportsHomeScreen())),
-      ),
-      EcoShortcutCard(
-        title: 'التقرير الشهري',
-        subtitle: 'تقويم الحضور والغياب للشهر',
-        feature: 'attendance',
-        icon: Icons.calendar_month_outlined,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MonthlyAttendanceReportScreen())),
-      ),
-      EcoShortcutCard(
-        title: 'تقارير العمل اليومية',
-        subtitle: 'المسودات والتقارير المرسلة',
-        feature: 'reports',
-        icon: Icons.assignment_turned_in_outlined,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WorkReportsDashboard())),
-      ),
-      EcoShortcutCard(
-        title: 'اعتماد التقارير',
-        subtitle: 'المراجعة وحالة الموافقة',
-        feature: 'reports',
-        icon: Icons.verified_outlined,
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportApprovalScreen())),
-      ),
-      if (const ['jsc_coordinator','donor_manager'].contains(context.read<AuthService>().currentUser?.role))
-        EcoShortcutCard(
-          title: 'هوية التقرير',
-          subtitle: 'الشعارات وأسماء الجهات',
-          feature: 'settings',
-          icon: Icons.branding_watermark_outlined,
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportBrandingSettingsScreen())),
-        ),
-    ];
-    return AiSectionCard(
-      title: 'سجلات وتقارير متخصصة',
-      subtitle: 'أدوات تفصيلية مستقلة عند الحاجة.',
-      feature: 'reports',
-      child: EcoShortcutGrid(cards: cards, maxColumns: 3),
-    );
   }
 
   Widget _quickPreview() {
