@@ -32,6 +32,8 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
   String exportLanguage = 'ar';
   String periodMode = 'month';
   bool exporting = false;
+  int page = 0;
+  static const pageSize = 20;
   List<Map<String, dynamic>> roster = [];
 
   @override
@@ -86,6 +88,9 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
 
     final matrix = MonthlyAttendanceRows(roster, records);
     final sortedIds = matrix.ids;
+    final pages = (sortedIds.length / pageSize).ceil();
+    final currentPage = pages == 0 ? 0 : page.clamp(0, pages - 1).toInt();
+    final visibleIds = sortedIds.skip(currentPage * pageSize).take(pageSize);
     final statusByPersonDay = matrix.statuses;
     final presentCount = statusByPersonDay.values.where((s) => s == 'present' || s == 'حضور').length;
     final absentCount = statusByPersonDay.values.where((s) => ['absent', 'غياب', 'excused_absence', 'unexcused_absence'].contains(s)).length;
@@ -103,9 +108,9 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
           Padding(
             padding: const EdgeInsets.all(12),
             child: Row(children: [
-              IconButton(tooltip: 'الشهر السابق', onPressed: () => setState(() => month = DateTime(month.year, month.month - 1)), icon: const Icon(Icons.chevron_left)),
+              IconButton(tooltip: 'الشهر السابق', onPressed: () => setState(() { month = DateTime(month.year, month.month - 1); page = 0; }), icon: const Icon(Icons.chevron_left)),
               Expanded(child: Center(child: Text(_monthLabel(arabic), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)))),
-              IconButton(tooltip: 'الشهر التالي', onPressed: () => setState(() => month = DateTime(month.year, month.month + 1)), icon: const Icon(Icons.chevron_right)),
+              IconButton(tooltip: 'الشهر التالي', onPressed: () => setState(() { month = DateTime(month.year, month.month + 1); page = 0; }), icon: const Icon(Icons.chevron_right)),
             ]),
           ),
           Padding(
@@ -137,7 +142,7 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
                 DropdownMenuItem(value: 'first', child: Text('نصف شهري 1–15')),
                 DropdownMenuItem(value: 'second', child: Text('نصف شهري 16–النهاية')),
               ],
-              onChanged: (value) { if (value != null) setState(() => periodMode = value); },
+              onChanged: (value) { if (value != null) setState(() { periodMode = value; page = 0; }); },
             ),
             Text('${month.year}-${month.month.toString().padLeft(2, '0')} | $startDay–$endDay'),
           ])),
@@ -170,7 +175,7 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
                           ]))),
                       ],
                       rows: [
-                        for (final id in sortedIds)
+                        for (final id in visibleIds)
                           DataRow(cells: [
                             DataCell(SizedBox(width: 150, child: Tooltip(message: matrix.labels[id]!, child: Text(matrix.labels[id]!, overflow: TextOverflow.ellipsis)))),
                             for (var day = startDay; day <= endDay; day++)
@@ -188,6 +193,13 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
                     ),
                   ),
                 )),
+          if (records.isNotEmpty && pages > 1) Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            IconButton(tooltip: arabic ? 'السابق' : 'Previous', icon: const Icon(Icons.arrow_back),
+              onPressed: currentPage > 0 ? () => setState(() => page = currentPage - 1) : null),
+            Text('${currentPage + 1} / $pages'),
+            IconButton(tooltip: arabic ? 'التالي' : 'Next', icon: const Icon(Icons.arrow_forward),
+              onPressed: currentPage + 1 < pages ? () => setState(() => page = currentPage + 1) : null),
+          ]),
           Padding(padding: const EdgeInsets.all(8), child: Text('عدد السجلات: ${records.length} — ${first.year}-${first.month.toString().padLeft(2, '0')}-${first.day.toString().padLeft(2, '0')}', style: Theme.of(context).textTheme.bodySmall)),
         ]),
       ),

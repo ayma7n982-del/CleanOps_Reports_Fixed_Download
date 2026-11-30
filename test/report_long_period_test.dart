@@ -91,6 +91,18 @@ void main() {
       final byName = await ReportService(data).load(user: manager, reportType: 'cycles', cycle: 'Cycle One', startDate: DateTime(2026), endDate: DateTime(2027, 1, 31));
       expect(byName.trips, cycle.trips);
       data.online = true;
+      final attendanceReports = ReportService(data);
+      final beforeFilters = data.revision;
+      final filtered = await Future.wait([
+        for (final group in ['g1', 'g2'])
+          attendanceReports.load(user: manager, reportType: 'absence',
+            reuseOperations: true, group: group, startDate: DateTime(2026),
+            endDate: DateTime(2026, 1, 31)),
+      ]);
+      expect(data.revision - beforeFilters, 1);
+      expect(filtered.first.attendance, 1);
+      expect(filtered.last.attendance, 0);
+
       data.operations = [
         for (var i = 0; i < 4; i++) {'id':'previous-$i', '_entity':'trip', 'groupId':'g1', 'createdAt':'2026-11-09', 'status':'completed'},
         {'id':'now-1', '_entity':'trip', 'groupId':'g1', 'createdAt':'2026-11-10', 'status':'completed'},

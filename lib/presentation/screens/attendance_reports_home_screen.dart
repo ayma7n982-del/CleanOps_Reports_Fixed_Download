@@ -35,6 +35,8 @@ class _AttendanceReportsHomeScreenState extends State<AttendanceReportsHomeScree
   String exportLanguage = 'ar';
   bool showGroups = false;
   bool busy = false;
+  int page = 0;
+  static const pageSize = 25;
   List<Map<String, dynamic>> roster = [];
 
   @override
@@ -91,6 +93,9 @@ class _AttendanceReportsHomeScreenState extends State<AttendanceReportsHomeScree
     }
     if (widget.leavesOnly) records.removeWhere((record) => !const ['leave', 'on_leave', 'إجازة', 'permission', 'إذن خاص'].contains(record['status']));
     records.sort((a,b) => '${a['workerName'] ?? ''}'.compareTo('${b['workerName'] ?? ''}'));
+    final pages = (records.length / pageSize).ceil();
+    final currentPage = pages == 0 ? 0 : page.clamp(0, pages - 1).toInt();
+    final visibleRecords = records.skip(currentPage * pageSize).take(pageSize);
     final present = records.where((e) => e['status'] == 'present' || e['status'] == 'حضور').length;
     final absent = records.where((e) => ['absent','غياب','excused_absence','unexcused_absence'].contains(e['status'])).length;
     final late = records.where((e) => ['late', 'متأخر'].contains(e['status'])).length;
@@ -122,13 +127,19 @@ class _AttendanceReportsHomeScreenState extends State<AttendanceReportsHomeScree
         Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const AppText('تقرير الحضور والغياب التفصيلي / Detailed Attendance Report', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF07589B))),
           const SizedBox(height: 8),
-          Row(children: [Expanded(child: Text(DateFormat('yyyy-MM-dd').format(selectedDate))), TextButton.icon(onPressed: () async { final d = await showDatePicker(context: context, initialDate: selectedDate, firstDate: DateTime(2020), lastDate: DateTime(2100)); if (d != null && mounted) setState(() => selectedDate = d); }, icon: const Icon(Icons.calendar_today), label: const AppText('اختيار التاريخ'))]),
+          Row(children: [Expanded(child: Text(DateFormat('yyyy-MM-dd').format(selectedDate))), TextButton.icon(onPressed: () async { final d = await showDatePicker(context: context, initialDate: selectedDate, firstDate: DateTime(2020), lastDate: DateTime(2100)); if (d != null && mounted) setState(() { selectedDate = d; page = 0; }); }, icon: const Icon(Icons.calendar_today), label: const AppText('اختيار التاريخ'))]),
           Row(children: [const Text('لغة التصدير:'), const SizedBox(width: 8), DropdownButton<String>(value: exportLanguage, items: const [DropdownMenuItem(value: 'ar', child: Text('العربية')), DropdownMenuItem(value: 'en', child: Text('English'))], onChanged: (v) { if (v != null) setState(() => exportLanguage = v); }), const Spacer(), IconButton(tooltip: 'معاينة وطباعة', onPressed: busy || records.isEmpty ? null : () => _preview(records), icon: const Icon(Icons.preview_outlined)), IconButton(tooltip: 'تصدير PDF', onPressed: busy || records.isEmpty ? null : () => _export(records), icon: const Icon(Icons.picture_as_pdf_outlined))]),
         ]))),
         Wrap(spacing: 8, runSpacing: 8, children: [_kpi('السجلات', records.length), _kpi('الحضور', present), _kpi('الغياب', absent), _kpi('التأخير', late), _kpi('الإجازات', leave)]),
         const SizedBox(height: 12),
         if (records.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(18), child: AppText('لا توجد سجلات حضور فعلية لهذا التاريخ في البيانات المتاحة. لا يتم إنشاء أسماء أو حالات افتراضية.')))
-        else Card(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: [const DataColumn(label: Text('العامل / المشرف')), const DataColumn(label: Text('الصفة')), const DataColumn(label: Text('الحالة')), const DataColumn(label: Text('وقت الحضور')), const DataColumn(label: Text('وقت الانصراف')), const DataColumn(label: Text('معدات الوقاية')), const DataColumn(label: Text('إجراء'))], rows: [for (final r in records) DataRow(cells: [DataCell(Text('${r['workerName'] ?? r['workerId'] ?? 'غير محدد'}')), DataCell(Text(_role('${r['workerRole'] ?? 'worker'}'))), DataCell(Text(_status('${r['status'] ?? ''}'))), DataCell(Text(_timeLabel(r['checkInAt'] ?? r['checkInTime']))), DataCell(Text(_timeLabel(r['checkOutAt'] ?? r['checkOutTime']))), DataCell(Text(r['ppeComplete'] == true ? 'مكتملة' : '—')), DataCell((currentUser?.role == 'group_supervisor' && !r.containsKey('isRosterOnly') && (r['status'] == 'present' || r['status'] == 'حضور') && '${r['checkOutAt'] ?? r['checkOutTime'] ?? ''}'.isEmpty) ? IconButton(tooltip: 'تسجيل الانصراف الآن', onPressed: busy ? null : () => _checkOut(r), icon: const Icon(Icons.logout)) : const SizedBox.shrink())])]))),
+        else Card(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: DataTable(columns: [const DataColumn(label: Text('العامل / المشرف')), const DataColumn(label: Text('الصفة')), const DataColumn(label: Text('الحالة')), const DataColumn(label: Text('وقت الحضور')), const DataColumn(label: Text('وقت الانصراف')), const DataColumn(label: Text('معدات الوقاية')), const DataColumn(label: Text('إجراء'))], rows: [for (final r in visibleRecords) DataRow(cells: [DataCell(Text('${r['workerName'] ?? r['workerId'] ?? 'غير محدد'}')), DataCell(Text(_role('${r['workerRole'] ?? 'worker'}'))), DataCell(Text(_status('${r['status'] ?? ''}'))), DataCell(Text(_timeLabel(r['checkInAt'] ?? r['checkInTime']))), DataCell(Text(_timeLabel(r['checkOutAt'] ?? r['checkOutTime']))), DataCell(Text(r['ppeComplete'] == true ? 'مكتملة' : '—')), DataCell((currentUser?.role == 'group_supervisor' && !r.containsKey('isRosterOnly') && (r['status'] == 'present' || r['status'] == 'حضور') && '${r['checkOutAt'] ?? r['checkOutTime'] ?? ''}'.isEmpty) ? IconButton(tooltip: 'تسجيل الانصراف الآن', onPressed: busy ? null : () => _checkOut(r), icon: const Icon(Icons.logout)) : const SizedBox.shrink())])]))),
+        if (pages > 1) Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          IconButton(tooltip: arabic ? 'السابق' : 'Previous', icon: const Icon(Icons.arrow_back), onPressed: currentPage > 0 ? () => setState(() => page = currentPage - 1) : null),
+          Text('${currentPage + 1} / $pages'),
+          IconButton(tooltip: arabic ? 'التالي' : 'Next', icon: const Icon(Icons.arrow_forward),
+            onPressed: currentPage + 1 < pages ? () => setState(() => page = currentPage + 1) : null),
+        ]),
       ]),
     ));
   }

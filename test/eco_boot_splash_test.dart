@@ -76,6 +76,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(middle, lessThan(start));
     expect(tester.getTopLeft(logo).dy, lessThan(middle));
+    final afterEntrance = tester.getTopLeft(logo).dy;
+    await tester.pump(const Duration(milliseconds: 360));
+    expect(tester.getTopLeft(logo).dy, lessThan(afterEntrance));
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(tester.getTopLeft(logo).dy, greaterThan(afterEntrance));
     final progress = tester.widget<LinearProgressIndicator>(
       find.byType(LinearProgressIndicator),
     );

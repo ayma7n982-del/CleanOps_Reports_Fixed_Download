@@ -48,17 +48,10 @@ class EcoBootSplash extends StatelessWidget {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            TweenAnimationBuilder<double>(
-                              key: const ValueKey('boot-logo-motion'),
-                              tween: Tween(begin: reduceMotion ? 0.0 : 8.0, end: 0.0),
-                              duration: reduceMotion
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 460),
-                              curve: Curves.easeOutCubic,
-                              builder: (context, offset, child) =>
-                                  Transform.translate(offset: Offset(0, offset), child: child),
-                              child: RepaintBoundary(child: _BootLogo(size: logoSize)),
-                            ),
+                            if (reduceMotion)
+                              _BootLogo(size: logoSize)
+                            else
+                              _FloatingBootLogo(size: logoSize),
                             SizedBox(height: compact ? 18 : 27),
                             const Column(
                               children: [
@@ -158,6 +151,38 @@ class EcoBootSplash extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _FloatingBootLogo extends StatefulWidget {
+  final double size;
+  const _FloatingBootLogo({required this.size});
+
+  @override
+  State<_FloatingBootLogo> createState() => _FloatingBootLogoState();
+}
+
+class _FloatingBootLogoState extends State<_FloatingBootLogo>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1050),
+  )..repeat(reverse: true);
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: motion,
+    child: RepaintBoundary(child: _BootLogo(size: widget.size)),
+    builder: (context, child) => Transform.translate(
+      offset: Offset(0, 7 - 14 * Curves.easeInOut.transform(motion.value)),
+      child: child,
+    ),
+  );
+
+  @override
+  void dispose() {
+    motion.dispose();
+    super.dispose();
   }
 }
 

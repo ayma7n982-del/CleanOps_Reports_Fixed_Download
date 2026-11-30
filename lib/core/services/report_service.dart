@@ -150,7 +150,19 @@ class ReportSnapshot {
   double get attendanceRate => attendance + absence == 0 ? 0 : (attendance / (attendance + absence)).clamp(0.0, 1.0).toDouble();
 }
 
+// Owned by the open attendance report. Each filter uses the same scoped reads,
+// including an in-flight read when the user changes filters rapidly.
+class _AttendanceSources {
+  final Object scope;
+  final Map<String, Future<QuerySnapshot<Map<String, dynamic>>>> queries = {};
+  Future<bool>? operationsReady;
+
+  _AttendanceSources(this.scope);
+}
+
 class ReportService {
+  _AttendanceSources? _attendanceSources;
+
   final DataService data;
   ReportService(this.data);
 
@@ -190,12 +202,34 @@ class ReportService {
     final reuse = reuseOperations && data.online && _verifiedScope == scope &&
         identical(data.operations, _verifiedOperations) && _verifiedAt != null &&
         now.difference(_verifiedAt!) < const Duration(seconds: 60);
-    final cached = reuse ? data.operations : await data.refreshOperations(limit: 10000);
-    final refreshed = reuse || (data.online && data.lastDataRefresh != refreshBefore);
-    if (!reuse && reuseOperations) {
-      _verifiedOperations = refreshed ? cached : null;
-      _verifiedScope = scope;
-      _verifiedAt = refreshed ? DateTime.now() : null;
+    final attendanceScope = (scope, data.online);
+    if (reuseOperations && reportType == 'absence' &&
+        _attendanceSources?.scope != attendanceScope) {
+      _attendanceSources = _AttendanceSources(attendanceScope);
+    }
+    final attendanceSources = reuseOperations && reportType == 'absence'
+        ? _attendanceSources : null;
+    late final List<Map<String, dynamic>> cached;
+    late final bool refreshed;
+    if (attendanceSources != null) {
+      attendanceSources.operationsReady ??= data.refreshOperations(limit: 10000)
+          .then((_) => data.online && data.lastDataRefresh != refreshBefore);
+      refreshed = await attendanceSources.operationsReady!;
+      cached = data.operations;
+    } else {
+      cached = reuse ? data.operations : await data.refreshOperations(limit: 10000);
+      refreshed = reuse || (data.online && data.lastDataRefresh != refreshBefore);
+      if (!reuse && reuseOperations) {
+        _verifiedOperations = refreshed ? cached : null;
+        _verifiedScope = scope;
+        _verifiedAt = refreshed ? DateTime.now() : null;
+      }
+    }
+    Future<QuerySnapshot<Map<String, dynamic>>> readSource(
+      String name, Query<Map<String, dynamic>> query,
+    ) {
+      if (attendanceSources == null) return query.get();
+      return attendanceSources.queries.putIfAbsent(name, () => query.get());
     }
     var sourceMayBeIncomplete = data.online && (data.operationsCapped || !refreshed);
     final cycleKeys = <String>{};
@@ -212,8 +246,8 @@ class ReportService {
     }
     if (Firebase.apps.isNotEmpty) {
       try {
-        final snap = await FirebaseFirestore.instance.collection('work_cycles')
-            .orderBy('startDate', descending: true).get();
+        final snap = await readSource('cycles', FirebaseFirestore.instance.collection('work_cycles')
+            .orderBy('startDate', descending: true));
         cycles = [for (final doc in snap.docs) '${doc.data()['name'] ?? doc.id}'];
         cycleCount = snap.docs.length;
         for (final doc in snap.docs) {
@@ -238,7 +272,7 @@ class ReportService {
               .where('municipalityCoordinatorId', isEqualTo: user!.id)
               .limit(1000);
         }
-        final userSnap = await usersQuery.get();
+        final userSnap = await readSource('users', usersQuery);
         for (final d in userSnap.docs) {
           final m = d.data();
           if (m['isActive'] == false || !_inScope(m, user)) continue;
@@ -330,7 +364,7 @@ class ReportService {
           containersQuery = containersQuery.where('municipalityId',
               isEqualTo: user!.id);
         }
-        final snap = await containersQuery.get();
+        final snap = await readSource('containers', containersQuery);
         containerSource = snap.docs.map((d) => <String, dynamic>{'id': d.id, ...d.data()}).toList();
       } catch (_) {}
     }
@@ -377,7 +411,7 @@ class ReportService {
 
     if (Firebase.apps.isNotEmpty) {
       try {
-        final dumpSnap = await FirebaseFirestore.instance.collection('dumpsites').where('isActive', isEqualTo: true).limit(500).get();
+        final dumpSnap = await readSource('dumpsites', FirebaseFirestore.instance.collection('dumpsites').where('isActive', isEqualTo: true).limit(500));
         for (final d in dumpSnap.docs) {
           final m = d.data();
           final mun = '${m['municipalityName'] ?? m['municipality'] ?? m['municipalityId'] ?? 'غير محددة'}';
