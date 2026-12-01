@@ -135,6 +135,23 @@ try {
     console.log(`Deleted managed user ${targetId} for request ${requestDoc.id}.`);
   }
 
+  // This registry is server-owned. Only the approved disposable trial is eligible.
+  const registry = db.collection('config').doc('cleanops_trial_2027_reset');
+  const reset = (await registry.get()).data();
+  const trialId = 'cleanops_trial_2027';
+  if (reset?.phase === 'complete' && !(await db.collection('work_cycles').doc(trialId).get()).exists) {
+    for (const collection of ['operations', 'containers', 'trips', 'equipment']) {
+      const records = await db.collection(collection).where('cycleId', '==', trialId).get();
+      for (const record of records.docs) {
+        if (record.get('isSimulation') !== true) throw new Error('Trial cleanup encountered a non-trial record');
+        await db.recursiveDelete(record.ref);
+      }
+    }
+    const members = await db.collection('users').where('cycleId', '==', trialId).get();
+    if (!members.empty) throw new Error('Trial account deletion is still pending');
+    await registry.update({phase:'deleted', deletedAt:FieldValue.serverTimestamp()});
+  }
+
   console.log(`Deletion worker complete. processed=${processed}, rejected=${rejected}`);
 } finally {
   await deleteApp(app);

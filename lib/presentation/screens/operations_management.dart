@@ -291,7 +291,7 @@ class _CyclesTabState extends State<_CyclesTab> with RecoverableForm<_CyclesTab>
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: AppText(tr('تأكيد الحذف')),
-        content: const AppText('سيُحذف تعريف الدورة نهائيًا. تبقى سجلات العمل والحضور والنقلات التاريخية. اختر الأرشفة إذا كنت تريد الاحتفاظ بتعريف الدورة في سجل الدورات.'),
+        content: const AppText('سيُحذف تعريف الدورة نهائيًا. في دورة تجريبية ٢٠٢٧ يُجدول حذف حسابات المشرفين والبيانات التابعة لها خلال ٣ ساعات. في الدورات الأخرى تبقى سجلات العمل والحضور والنقلات التاريخية.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),

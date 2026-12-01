@@ -82,6 +82,22 @@ class OperationsAdminService {
   }
 
   Future<void> deleteWorkCycle(String cycleId) async {
+    final cycle = (await _cycles.doc(cycleId).get(const GetOptions(source: Source.server))).data();
+    if (cycle?['trialCleanup'] == true && cycle?['isTrial'] == true) {
+      final actorId = FirebaseAuth.instance.currentUser?.uid;
+      if (actorId == null) throw const UserProvisionException('يرجى تسجيل الدخول.');
+      final members = await _users.where('cycleId', isEqualTo: cycleId).get(const GetOptions(source: Source.server));
+      if (members.docs.any((doc) => doc.id == actorId ||
+          !const ['worker', 'group_supervisor'].contains(doc.data()['role']) ||
+          doc.data()['isSimulation'] != true)) {
+        throw const UserProvisionException('توجد حسابات غير تجريبية مرتبطة بالدورة.');
+      }
+      for (final member in members.docs) {
+        await deleteManagedUser(member.id, actorId: actorId);
+      }
+      await _cycles.doc(cycleId).delete();
+      return;
+    }
     final assigned = await _users.where('cycleId', isEqualTo: cycleId)
         .get(const GetOptions(source: Source.server));
     if (assigned.docs.any((doc) {
