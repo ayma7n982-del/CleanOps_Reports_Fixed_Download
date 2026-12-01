@@ -96,7 +96,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
           isAlternative == alternative;
     }).length;
   }
-  bool emergencyLock = false, recording = false, loadingWorkers = true;
+  bool recording = false, loadingWorkers = true;
   String? selectedDumpsiteId;
   List<TripDumpsite> tripDumpsites = [];
   bool loadingDumpsites = true, dumpsitesFromCache = false;
@@ -211,9 +211,8 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
     if (emergencies.isEmpty) return;
     emergencies.sort((a, b) => '${b['createdAt'] ?? ''}'.compareTo('${a['createdAt'] ?? ''}'));
     setState(() {
-      emergencyLock = true;
       activeEmergencyId = '${emergencies.first['id']}';
-      emergencyStatus = 'يوجد بلاغ طوارئ مفتوح. تحقق من حالته قبل استئناف العمل.';
+      emergencyStatus = 'يوجد بلاغ طوارئ مفتوح للمتابعة. يستمر العمل والتقارير كالمعتاد.';
     });
     _refreshEmergencyStatus(data);
   }
@@ -333,13 +332,13 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
   Future<bool> _saveWorkerLeave(WorkerLeaveSelection selection) async {
     final auth = context.read<AuthService>();
     final user = auth.currentUser;
-    if (user == null || emergencyLock) return false;
+    if (user == null) return false;
     final service = AttendanceEntryService(context.read<DataService>());
     final saved = await service.saveLeave(actor: user, worker: selection.worker,
       day: selection.day, status: selection.status, reason: selection.reason,
       fromMinute: selection.fromMinute, toMinute: selection.toMinute,
       confirmReplacement: _confirmAttendanceChange,
-      canContinue: () => mounted && !emergencyLock && auth.currentUser?.id == user.id && auth.currentUser?.groupId == user.groupId &&
+      canContinue: () => mounted && auth.currentUser?.id == user.id && auth.currentUser?.groupId == user.groupId &&
         auth.currentUser?.role == 'group_supervisor' &&
         auth.currentUser!.can('leave', 'create') && auth.currentUser!.can('attendance', 'create'));
     if (saved && mounted) {
@@ -386,7 +385,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
 
   Future<void> _addTripPhoto() async {
     final config = context.read<ConfigService>();
-    if (emergencyLock || tripPhotoPaths.length >= 3) return;
+    if (tripPhotoPaths.length >= 3) return;
     try {
       final paths = await imageService.pickTripPhotos(targetKb: 500, remainingSlots: 3 - tripPhotoPaths.length, context: context);
       if (paths.isEmpty || !mounted) return;
@@ -409,7 +408,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('المرحلة مجمّدة — التعديلات التشغيلية مقفلة')));
       return;
     }
-    if (u == null || !c.streetPhotosEnabled || !u.can('streets', 'create') || emergencyLock) return;
+    if (u == null || !c.streetPhotosEnabled || !u.can('streets', 'create')) return;
     final id = '${DateTime.now().millisecondsSinceEpoch}_${phase}_${u.id}';
     try {
       final localPath = await imageService.pickCompressLocal(targetKb: c.imageTargetKb, context: context);
@@ -447,7 +446,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('المرحلة مجمّدة — التعديلات التشغيلية مقفلة')));
       return;
     }
-    if (u == null || emergencyLock || savingTrip || !u.can('trips', 'create')) return;
+    if (u == null || savingTrip || !u.can('trips', 'create')) return;
     if ((u.groupId ?? '').trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('يجب ربط المشرف بمجموعة قبل تسجيل النقلة.')));
       return;
@@ -555,7 +554,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
 
   Future<void> _startAudio() async {
     final c = context.read<ConfigService>();
-    if (!c.voiceEnabled || recording || emergencyLock) return;
+    if (!c.voiceEnabled || recording) return;
     if (!await recorder.hasPermission()) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('يلزم السماح باستخدام الميكروفون.')));
       return;
@@ -612,7 +611,6 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
                 : 'اكتملت المعالجة المحلية؛ تأكيد استلام المسؤول لم يصل بعد.';
     if (mounted && record != null && record['status'] == 'closed' && !pending) {
       setState(() {
-        emergencyLock = false;
         activeEmergencyId = null;
         emergencyStatus = 'تم إغلاق البلاغ من المسؤول المخوّل.';
       });
@@ -624,8 +622,9 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
   Future<void> _sendEmergency() async {
     final u = context.read<AuthService>().currentUser;
     final d = context.read<DataService>();
-    if (u == null || emergencyLock || sendingEmergency || !u.can('emergency', 'create')) return;
-    if (street.text.trim().isEmpty) {
+    if (u == null || sendingEmergency || !u.can('emergency', 'create')) return;
+    final incidentStreet = street.text.trim();
+    if (incidentStreet.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('اسم الشارع أو الموقع إلزامي لبلاغ SOS.')));
       return;
     }
@@ -641,7 +640,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
     await d.enqueue('emergency', 'create', {
       'id': id,
       'type': 'war_remnants',
-      'street': street.text.trim(),
+      'street': incidentStreet,
       'latitude': p.latitude,
       'longitude': p.longitude,
       'localAttachmentPath': audioPath,
@@ -658,13 +657,11 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
       'statusLevel': 'critical',
       'isDeleted': false,
     });
-    // Lock immediately after durable local creation. Recipient lookups must
-    // never leave an already queued incident open for duplicate submission.
+    // Track delivery without locking work. sendingEmergency prevents duplicate
+    // taps while this submission and its notification routing are in progress.
     if (mounted) setState(() {
-      emergencyLock = true;
       activeEmergencyId = id;
       emergencyStatus = 'تم حفظ البلاغ محليًا بانتظار تأكيد الخادم.';
-      tab = 3;
     });
     await d.enqueue('notification', 'urgent', {
       'id': '${id}_L2',
@@ -673,7 +670,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
       'targetUserId': u.municipalityCoordinatorId,
       'sourceEntity': 'emergency',
       'title': 'بلاغ مخلفات حربية عاجل',
-      'body': 'بلاغ $id — إيقاف الحركة والتنسيق الفوري.',
+      'body': 'بلاغ $id — إشعار عاجل للمتابعة والتنسيق.',
       'sourceId': id,
       'createdAt': DateTime.now().toIso8601String(),
     });
@@ -717,33 +714,25 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
       'routingStatus': unicefRecipientId == null || unicefRecipientId.isEmpty ? 'unresolved' : 'targeted',
       'sourceEntity': 'emergency',
       'title': 'بلاغ SOS عاجل',
-      'body': 'بلاغ $id من مشرف ميداني — الموقع: ${street.text.trim()}',
+      'body': 'بلاغ $id من مشرف ميداني — الموقع: $incidentStreet',
       'sourceId': id,
       'createdAt': DateTime.now().toIso8601String(),
     });
     await d.writeAudit(actorId: u.id, operation: 'CREATE_EMERGENCY', targetId: id, after: {
       'type': 'war_remnants',
-      'street': street.text.trim(),
+      'street': incidentStreet,
       'latitude': p.latitude,
       'longitude': p.longitude,
       'audioQueued': audioPath != null,
     });
     if (mounted) {
       setState(() {
-        emergencyLock = true;
         activeEmergencyId = id;
         emergencyStatus = 'تم حفظ البلاغ محليًا بانتظار المزامنة؛ لم يتأكد استلام الجهات بعد.';
-        tab = 3;
       });
-      await showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => AlertDialog(
-          title: const AppText('تحذير عاجل'),
-          content: const AppText('تراجع 100 متر فوراً', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: red)),
-          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const AppText('تم'))],
-        ),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: AppText('تم حفظ بلاغ الطوارئ وإشعاراته محليًا؛ تابع حالة الإرسال من شاشة الطوارئ.'),
+      ));
     }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: AppText('تعذر حفظ بلاغ SOS: $e')));
@@ -788,7 +777,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
               'leave' => loadingWorkers
                   ? const Center(child: CircularProgressIndicator())
                   : WorkerLeaveForm(workers: workers, shift: config.shift,
-                      locked: emergencyLock || config.stageFrozen, onSave: _saveWorkerLeave,
+                      locked: config.stageFrozen, onSave: _saveWorkerLeave,
                       onLoad: (worker, day) => AttendanceEntryService(data).record(
                         actor: user, workerId: worker['id']!, day: day)),
               'trips' => _trips(config),
@@ -895,15 +884,15 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
               )),
               SizedBox(width: columns == 2 ? width : tileWidth, child: AiGlassCard(
                 child: Row(children: [
-                  AiFeatureIcon(emergencyLock ? 'emergency' : 'attendance', size: 18),
+                  const AiFeatureIcon('attendance', size: 18),
                   const SizedBox(width: 8),
                   Expanded(child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const AppText('الحالة', style: TextStyle(fontSize: 11, color: cleanOpsMuted)),
-                      AppText(emergencyLock ? 'متوقف' : 'جاهز',
+                      const AppText('جاهز',
                         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
-                      AppText(emergencyLock ? 'بروتوكول طوارئ' : 'تشغيل طبيعي',
+                      const AppText('تشغيل طبيعي',
                         style: const TextStyle(fontSize: 11, color: cleanOpsMuted)),
                     ],
                   )),
@@ -935,10 +924,10 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
                 decoration: InputDecoration(labelText: tr('الوردية المعتمدة')),
               ),
               const SizedBox(height: 8),
-              TextField(controller: street, enabled: !emergencyLock, decoration: InputDecoration(labelText: tr('اسم الشارع / المربع'))),
+              TextField(controller: street, decoration: InputDecoration(labelText: tr('اسم الشارع / المربع'))),
               const SizedBox(height: 8),
               FilledButton.tonalIcon(
-                onPressed: emergencyLock ? null : _captureGps,
+                onPressed: _captureGps,
                 icon: const Icon(Icons.gps_fixed),
                 label: AppText(reportPosition == null ? 'التقاط GPS' : '${reportPosition!.latitude.toStringAsFixed(5)}, ${reportPosition!.longitude.toStringAsFixed(5)}'),
               ),
@@ -960,13 +949,13 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
         AppText('العمال: ${workers.length} • حاضر: ${attendanceStatus.values.where((v) => v == 'present').length} • لم تُحدد حالتهم: ${workers.where((w) => !attendanceStatus.containsKey(w['id'])).length}'),
         const SizedBox(height: 12),
         FilledButton.tonalIcon(
-          onPressed: emergencyLock || workers.isEmpty || savingAttendance ? null : _saveAttendance,
+          onPressed: workers.isEmpty || savingAttendance ? null : _saveAttendance,
           icon: const Icon(Icons.fact_check_outlined),
           label: AppText(savingAttendance ? 'جارٍ حفظ الكشف...' : 'حفظ كشف حضور مجموعتي'),
         ),
         const SizedBox(height: 8),
         FilledButton.icon(
-          onPressed: emergencyLock ? null : _smartReport,
+          onPressed: _smartReport,
           icon: const Icon(Icons.auto_awesome),
           label: const AppText('إنشاء التقرير الذكي'),
         ),
@@ -982,7 +971,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
       return;
     }
     if (u == null || u.role != 'group_supervisor' || (u.groupId ?? '').trim().isEmpty ||
-        !u.can('attendance', 'create') || savingAttendance || emergencyLock) return;
+        !u.can('attendance', 'create') || savingAttendance) return;
     final day = DateTime.now();
     if (attendanceSession != '${AttendanceEntryService.dayKey(day)}|${config.shift}') {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: AppText('تغيّر اليوم أو الوردية؛ أعد فتح الكشف لاستعادة الحالات الصحيحة.')));
@@ -1013,7 +1002,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
         if (previous != null && previous['status'] != attendanceStatus[w['id']] &&
             !await _confirmAttendanceChange(previous)) return;
       }
-      if (!mounted || emergencyLock || config.stageFrozen ||
+      if (!mounted || config.stageFrozen ||
           context.read<AuthService>().currentUser?.id != u.id ||
           !context.read<AuthService>().currentUser!.can('attendance', 'create')) return;
       if ('${AttendanceEntryService.dayKey(DateTime.now())}|${config.shift}' != attendanceSession) {
@@ -1069,7 +1058,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
     return Card(
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: emergencyLock || savingAttendance ? null : () => _openSafetyApproval(w, config),
+        onTap: savingAttendance ? null : () => _openSafetyApproval(w, config),
         child: Padding(
           padding: const EdgeInsets.all(10),
         child: Column(
@@ -1081,7 +1070,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
                 const SizedBox(width: 8),
                 Expanded(child: AppText('${w['name']} — ${w['job']} • المجموعة ${w['group']}', style: const TextStyle(fontWeight: FontWeight.w800))),
                 if ((w['phone'] ?? '').isNotEmpty)
-                  IconButton(onPressed: emergencyLock ? null : () => _call(w['phone']!), icon: const Icon(Icons.phone, color: green)),
+                  IconButton(onPressed: () => _call(w['phone']!), icon: const Icon(Icons.phone, color: green)),
               ],
             ),
             DropdownButtonFormField<String>(
@@ -1097,7 +1086,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
                 DropdownMenuItem(value: 'unexcused_absence', child: AppText('غياب بدون عذر')),
                 DropdownMenuItem(value: 'external_task', child: AppText('مهمة خارج المجموعة')),
               ],
-              onChanged: emergencyLock || savingAttendance ? null : (v) => setState(() => attendanceStatus[workerId] = v ?? 'unset'),
+              onChanged: savingAttendance ? null : (v) => setState(() => attendanceStatus[workerId] = v ?? 'unset'),
             ),
             const SizedBox(height: 8),
             if (config.ppeEnabled && attendanceStatus[workerId] == 'present')
@@ -1107,7 +1096,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
                 children: state.keys.map((k) => FilterChip(
                   label: AppText(k),
                   selected: state[k]!,
-                  onSelected: emergencyLock || savingAttendance ? null : (v) => setState(() => state[k] = v),
+                  onSelected: savingAttendance ? null : (v) => setState(() => state[k] = v),
                 )).toList(),
               ),
           ],
@@ -1119,7 +1108,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
 
   Future<void> _openSafetyApproval(Map<String, String> worker, ConfigService config) async {
     final workerId = worker['id'] ?? '';
-    if (workerId.trim().isEmpty || emergencyLock || savingAttendance) return;
+    if (workerId.trim().isEmpty || savingAttendance) return;
     final name = worker['name'] ?? 'العامل';
     final result = await showModalBottomSheet<bool>(
       context: context,
@@ -1146,7 +1135,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
         ),
       ),
     );
-    if (!mounted || result == null || emergencyLock || savingAttendance) return;
+    if (!mounted || result == null || savingAttendance) return;
     setState(() => ppe.setAll(workerId, result));
     if (result && config.ppeEnabled) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: AppText('تم اعتماد السلامة للعامل: $name')));
@@ -1238,7 +1227,7 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
               ),
             ),
             trailing: FilledButton.tonal(
-              onPressed: emergencyLock ? null : () => _completeTrip('${trip['id']}'),
+              onPressed: () => _completeTrip('${trip['id']}'),
               child: const AppText('تم الوصول'),
             ),
           );
@@ -1263,19 +1252,19 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
             ]),
             TextField(
               controller: street,
-              enabled: !emergencyLock && !savingTrip,
+              enabled: !savingTrip,
               decoration: InputDecoration(labelText: tr('اسم الشارع / موقع جمع النفايات')),
             ),
             const SizedBox(height: 8),
             FilledButton.tonalIcon(
-              onPressed: emergencyLock || savingTrip ? null : _captureGps,
+              onPressed: savingTrip ? null : _captureGps,
               icon: const Icon(Icons.gps_fixed),
               label: AppText(reportPosition == null ? 'تحديد الموقع' : 'تم تحديد الموقع'),
             ),
             const SizedBox(height: 10),
             TripDumpsitePicker(
               sites: tripDumpsites, selectedId: selectedDumpsiteId,
-              enabled: !emergencyLock && !savingTrip,
+              enabled: !savingTrip,
               loading: loadingDumpsites, fromCache: dumpsitesFromCache,
               error: dumpsiteError, onRetry: _watchTripDumpsites,
               onSelected: (id) {
@@ -1302,29 +1291,29 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
                 };
                 return DropdownMenuItem(value: minutes, child: AppText(label));
               }).toList(),
-              onChanged: emergencyLock || savingTrip ? null : (value) {
+              onChanged: savingTrip ? null : (value) {
                 if (value != null) setState(() => tripTargetMinutes = value);
               },
             ),
             const SizedBox(height: 10),
             Row(children: [
-              Expanded(child: FilledButton.icon(onPressed: emergencyLock || savingTrip || loadingDumpsites || dumpsiteError != null || selectedDumpsiteId == null ? null : () => _registerTrip(false), icon: const Icon(Icons.play_arrow_rounded), label: const AppText('بدء نقلة أساسية'))),
+              Expanded(child: FilledButton.icon(onPressed: savingTrip || loadingDumpsites || dumpsiteError != null || selectedDumpsiteId == null ? null : () => _registerTrip(false), icon: const Icon(Icons.play_arrow_rounded), label: const AppText('بدء نقلة أساسية'))),
               const SizedBox(width: 8),
-              Expanded(child: OutlinedButton.icon(onPressed: emergencyLock || savingTrip || loadingDumpsites || dumpsiteError != null || selectedDumpsiteId == null || !config.alternativeCartEnabled ? null : () => _registerTrip(true), icon: const Icon(Icons.swap_horiz), label: const AppText('بدء نقلة بديلة'))),
+              Expanded(child: OutlinedButton.icon(onPressed: savingTrip || loadingDumpsites || dumpsiteError != null || selectedDumpsiteId == null || !config.alternativeCartEnabled ? null : () => _registerTrip(true), icon: const Icon(Icons.swap_horiz), label: const AppText('بدء نقلة بديلة'))),
             ]),
             const SizedBox(height: 10),
-            TextField(controller: quantity, enabled: !emergencyLock, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr('الكمية التقديرية (طن)'))),
+            TextField(controller: quantity, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr('الكمية التقديرية (طن)'))),
             const SizedBox(height: 8),
-            TextField(controller: issue, enabled: !emergencyLock, decoration: InputDecoration(labelText: tr('مشكلة/عطل/إغلاق طريق'))),
+            TextField(controller: issue, decoration: InputDecoration(labelText: tr('مشكلة/عطل/إغلاق طريق'))),
             const SizedBox(height: 8),
-            TextField(controller: solution, enabled: !emergencyLock, decoration: InputDecoration(labelText: tr('الحل الفوري المتخذ'))),
+            TextField(controller: solution, decoration: InputDecoration(labelText: tr('الحل الفوري المتخذ'))),
             if (config.ppeEnabled) ...[
               const SizedBox(height: 14),
-              AiSectionCard(title: 'اعتماد السلامة قبل النقلة', subtitle: 'يجب تأكيد جميع معدات الوقاية قبل تسجيل النقلة.', feature: 'permissions', child: Wrap(spacing: 6, runSpacing: 6, children: tripPpe.keys.map((k) => FilterChip(avatar: Icon(k == 'بوت' ? Icons.hiking_rounded : k == 'قفازات' ? Icons.back_hand_rounded : k == 'كمامة' ? Icons.masks_rounded : k == 'قبعة' ? Icons.sports_baseball_rounded : Icons.health_and_safety_rounded, size: 16), label: AppText(k), selected: tripPpe[k]!, onSelected: emergencyLock ? null : (v) => setState(() => tripPpe[k] = v))).toList())),
+              AiSectionCard(title: 'اعتماد السلامة قبل النقلة', subtitle: 'يجب تأكيد جميع معدات الوقاية قبل تسجيل النقلة.', feature: 'permissions', child: Wrap(spacing: 6, runSpacing: 6, children: tripPpe.keys.map((k) => FilterChip(avatar: Icon(k == 'بوت' ? Icons.hiking_rounded : k == 'قفازات' ? Icons.back_hand_rounded : k == 'كمامة' ? Icons.masks_rounded : k == 'قبعة' ? Icons.sports_baseball_rounded : Icons.health_and_safety_rounded, size: 16), label: AppText(k), selected: tripPpe[k]!, onSelected: (v) => setState(() => tripPpe[k] = v))).toList())),
             ],
             const SizedBox(height: 12),
             AiSectionCard(title: 'صور النقلة', subtitle: 'اختر عدة صور من الاستوديو دفعة واحدة أو التقط صورًا بالكاميرا (حتى 3 صور).', feature: 'streets', child: Column(children: [
-              Align(alignment: AlignmentDirectional.centerStart, child: FilledButton.tonalIcon(onPressed: emergencyLock || tripPhotoPaths.length >= 3 ? null : _addTripPhoto, icon: const Icon(Icons.add_a_photo_rounded), label: AppText('إضافة صورة (${tripPhotoPaths.length}/3)'))),
+              Align(alignment: AlignmentDirectional.centerStart, child: FilledButton.tonalIcon(onPressed: tripPhotoPaths.length >= 3 ? null : _addTripPhoto, icon: const Icon(Icons.add_a_photo_rounded), label: AppText('إضافة صورة (${tripPhotoPaths.length}/3)'))),
               if (tripPhotoPaths.isNotEmpty) const SizedBox(height: 8),
               if (tripPhotoPaths.isNotEmpty) SizedBox(height: 92, child: ListView.separated(scrollDirection: Axis.horizontal, itemCount: tripPhotoPaths.length, separatorBuilder: (_, __) => const SizedBox(width: 8), itemBuilder: (_, i) { final path = tripPhotoPaths[i]; return Stack(children: [ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(path), width: 92, height: 92, fit: BoxFit.cover)), PositionedDirectional(top: 2, end: 2, child: InkWell(onTap: () => _removeTripPhoto(path), child: Container(decoration: const BoxDecoration(color: Colors.black87, shape: BoxShape.circle), padding: const EdgeInsets.all(4), child: const Icon(Icons.close, size: 14, color: Colors.white))))]); })),
             ])),
@@ -1342,9 +1331,6 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
   Widget _streets(ConfigService config) => ListView(
     padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
     children: [
-      if (emergencyLock)
-        const Card(child: Padding(padding: EdgeInsets.all(16), child: AppText(
-          'توثيق الشوارع متوقف بسبب بلاغ طوارئ مفتوح. تابع إرسال البلاغ من شاشة الطوارئ؛ يستأنف العمل بعد إغلاقه من المسؤول المخوّل.'))),
       if (!config.streetPhotosEnabled)
         const Card(child: Padding(padding: EdgeInsets.all(16), child: AppText('توثيق الشوارع معطّل من إعدادات المنظومة.')))
       else
@@ -1353,12 +1339,12 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
           icon: const Icon(Icons.camera_alt_outlined),
           child: Column(
             children: [
-              TextField(controller: street, enabled: !emergencyLock, decoration: InputDecoration(labelText: tr('اسم الشارع'))),
+              TextField(controller: street, decoration: InputDecoration(labelText: tr('اسم الشارع'))),
               const SizedBox(height: 12),
               Row(children: [
-                Expanded(child: FilledButton.icon(onPressed: emergencyLock ? null : () => _takePhoto('قبل'), icon: const Icon(Icons.camera_alt), label: const AppText('قبل'))),
+                Expanded(child: FilledButton.icon(onPressed: () => _takePhoto('قبل'), icon: const Icon(Icons.camera_alt), label: const AppText('قبل'))),
                 const SizedBox(width: 8),
-                Expanded(child: FilledButton.icon(onPressed: emergencyLock ? null : () => _takePhoto('بعد'), icon: const Icon(Icons.camera_alt_outlined), label: const AppText('بعد'))),
+                Expanded(child: FilledButton.icon(onPressed: () => _takePhoto('بعد'), icon: const Icon(Icons.camera_alt_outlined), label: const AppText('بعد'))),
               ]),
             ],
           ),
@@ -1388,35 +1374,32 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
                 const AppText('بروتوكول مخلفات حربية', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: red)),
                 const SizedBox(height: 8),
                 const AppText('لا تقترب. احصل على GPS وأرسل البلاغ ثم تراجع 100 متر فوراً.', textAlign: TextAlign.center),
+                const SizedBox(height: 8),
+                const AppText('البلاغ للإشعارات والمتابعة فقط؛ لا يوقف العمل أو التقارير.', textAlign: TextAlign.center),
                 const SizedBox(height: 14),
-                TextField(controller: street, enabled: !emergencyLock, decoration: InputDecoration(labelText: tr('اسم الشارع / الموقع'))),
+                TextField(controller: street, decoration: InputDecoration(labelText: tr('اسم الشارع / الموقع'))),
                 const SizedBox(height: 12),
                 if (config.voiceEnabled)
                   FilledButton.icon(
-                    onPressed: recording ? _stopAudio : (emergencyLock ? null : _startAudio),
+                    onPressed: recording ? _stopAudio : _startAudio,
                     icon: Icon(recording ? Icons.stop : Icons.mic),
                     label: AppText(recording ? 'تسجيل جارٍ $remaining ثوانٍ' : 'تسجيل صوتي 10 ثوانٍ'),
                   ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: red, minimumSize: const Size.fromHeight(58)),
-                  onPressed: emergencyLock || sendingEmergency ? null : _sendEmergency,
+                  onPressed: sendingEmergency ? null : _sendEmergency,
                   icon: const Icon(Icons.gps_fixed),
                   label: AppText(sendingEmergency ? 'جارٍ حفظ البلاغ...' : 'إرسال إنذار عاجل'),
                 ),
                 if (emergencyStatus.isNotEmpty)
                   Padding(padding: const EdgeInsets.only(top: 10), child: AppText(emergencyStatus, textAlign: TextAlign.center)),
-                if (emergencyLock && activeEmergencyId != null &&
+                if (activeEmergencyId != null &&
                     data.hasPendingEmergencyAction(activeEmergencyId!))
                   OutlinedButton.icon(
                     onPressed: data.syncing ? null : _retryEmergency,
                     icon: const Icon(Icons.sync),
                     label: AppText(data.syncing ? 'جارٍ إرسال البلاغ...' : 'إعادة محاولة إرسال البلاغ'),
-                  ),
-                if (emergencyLock)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 14),
-                    child: AppText('تم قفل النقلات والإدخال. تراجع 100 متر فوراً وانتظر غرفة العمليات.', style: TextStyle(color: red, fontWeight: FontWeight.w900), textAlign: TextAlign.center),
                   ),
               ],
             ),
