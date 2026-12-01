@@ -1,0 +1,20 @@
+name: Prepare trial supervisor logins
+on:
+  push:
+    branches: [admin/cleanops-trial-2027]
+    paths: ['scripts/trial2027_logins.mjs', '.github/workflows/trial2027-logins.yml']
+permissions:
+  contents: read
+jobs:
+  logins:
+    runs-on: ubuntu-latest
+    environment: firebase-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save firebase-admin@13
+      - run: node scripts/trial2027_logins.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
