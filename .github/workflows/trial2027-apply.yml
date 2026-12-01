@@ -1,0 +1,25 @@
+name: Apply approved CleanOps trial reset
+on:
+  push:
+    branches: [admin/cleanops-trial-2027]
+    paths: ['scripts/reset_2027_apply.mjs', '.github/workflows/trial2027-apply.yml']
+permissions:
+  contents: read
+concurrency:
+  group: cleanops-trial-2027-reset
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: firebase-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save firebase-admin@13
+      - run: node --check scripts/reset_2027_apply.mjs
+      - run: node scripts/reset_2027_apply.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
