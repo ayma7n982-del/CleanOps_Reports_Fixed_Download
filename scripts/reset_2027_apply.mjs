@@ -34,7 +34,9 @@ if(!saved) {
 }
 assert.equal(beforeAid,saved.aidDigest,'Aid data changed; scope must be checked');
 if(saved.phase==='prepared') {
- for(const path of saved.paths) await db.recursiveDelete(db.doc(path));
+ for(let offset=0;offset<saved.paths.length;offset+=30) {
+  await Promise.all(saved.paths.slice(offset,offset+30).map(path=>db.recursiveDelete(db.doc(path))));
+ }
  for(const id of saved.authIds) {
   assert.notEqual(id,saved.adminId);
   try {await auth.deleteUser(id);} catch(e){if(e.code!=='auth/user-not-found')throw e;}
