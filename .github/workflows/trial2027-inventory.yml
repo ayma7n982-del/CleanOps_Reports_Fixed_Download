@@ -1,0 +1,21 @@
+name: Inventory CleanOps trial reset
+on:
+  push:
+    branches: [admin/cleanops-trial-2027]
+    paths: ['.github/workflows/trial2027-inventory.yml', 'scripts/reset_2027_inventory.mjs']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    environment: firebase-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save firebase-admin@13
+      - id: inventory
+        run: node scripts/reset_2027_inventory.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
