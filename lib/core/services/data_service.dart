@@ -32,6 +32,16 @@ class DataService extends ChangeNotifier {
   String lastSync = 'لم تتم المزامنة بعد';
   String lastDataRefresh = '';
   String? lastSyncError;
+  final Map<String, String> _emergencySyncErrors = {};
+
+  String? emergencySyncError(String id) => _emergencySyncErrors[id];
+
+  Future<void> retryPendingSync() async {
+    final connections = await Connectivity().checkConnectivity();
+    online = !connections.contains(ConnectivityResult.none);
+    notifyListeners();
+    await sync();
+  }
   StreamSubscription<List<ConnectivityResult>>? connectivitySub;
   Timer? automaticSyncTimer;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? sosNotificationSub;
@@ -733,9 +743,11 @@ class DataService extends ChangeNotifier {
     lastSyncError = null;
     notifyListeners();
     var completed = 0;
+    final batch = List<SyncItem>.from(queue);
+    final batchIds = batch.map((item) => item.id).toSet();
 
     try {
-      for (final item in List.from(queue)) {
+      for (final item in batch) {
         // Stop the previous account's sync immediately after an auth switch.
         if (_syncItemOverride == null &&
             FirebaseAuth.instance.currentUser?.uid != currentUid) break;
@@ -760,6 +772,7 @@ class DataService extends ChangeNotifier {
           // lifecycle. Production never supplies this override.
           if (_syncItemOverride != null) {
             await _syncItemOverride!(item, payload);
+            if (item.entity == 'emergency') _emergencySyncErrors.remove('${payload['id']}');
             completed++;
             if (item.entity == 'cart_redirect') {
               await _applyConfirmedCartRedirect(
@@ -1170,6 +1183,7 @@ class DataService extends ChangeNotifier {
             }, SetOptions(merge: true));
           }
 
+          if (item.entity == 'emergency') _emergencySyncErrors.remove(docId);
           completed++;
           if (item.entity == 'cart_redirect') {
             await _applyConfirmedCartRedirect(
@@ -1212,6 +1226,14 @@ class DataService extends ChangeNotifier {
               if (q.id == item.id) SyncItem.fromJson({...q.toJson(), 'reportError': itemError.message ?? itemError.code}) else q];
             await store.saveQueue(queue);
           }
+          if (item.entity == 'emergency') {
+            Map? failed;
+            try { failed = jsonDecode(item.payload) as Map; } catch (_) {}
+            _emergencySyncErrors['${failed?['id'] ?? item.id}'] =
+                itemError is FirebaseException && itemError.code == 'permission-denied'
+                    ? 'رفض الخادم البلاغ بسبب الصلاحيات. البلاغ محفوظ؛ راجع مسؤول النظام ثم أعد المحاولة.'
+                    : 'تعذر تأكيد إرسال البلاغ. تحقق من الاتصال ثم أعد المحاولة؛ البلاغ محفوظ محليًا.';
+          }
           lastSyncError = '$itemError';
           debugPrint('تعذر مزامنة العنصر ${item.id}: $itemError');
         }
@@ -1229,6 +1251,11 @@ class DataService extends ChangeNotifier {
     } finally {
       syncing = false;
       notifyListeners();
+      // An enqueue during this batch cannot start a second sync. Drain those
+      // new items now, without immediately looping on failed older items.
+      if (online && queue.any((item) => !batchIds.contains(item.id))) {
+        unawaited(sync());
+      }
     }
   }
 }

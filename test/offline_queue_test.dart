@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -521,11 +522,13 @@ test('cart redirect: offline equipment move persists and reconciles on reconnect
       expect(service.queue, hasLength(2));
       expect(sent, isEmpty);
       expect(service.hasPendingEmergencyCreation('sos-dependency'), isTrue);
+      expect(service.emergencySyncError('sos-dependency'), isNotNull);
 
       failEmergency = false;
       await service.sync();
       expect(sent, ['emergency', 'notification']);
       expect(service.queue, isEmpty);
+      expect(service.emergencySyncError('sos-dependency'), isNull);
     } finally {
       service.dispose();
       await fixture.box.close();
@@ -533,4 +536,34 @@ test('cart redirect: offline equipment move persists and reconciles on reconnect
     }
   });
 
+
+  test('items queued during a running sync drain without a second user action', () async {
+    final fixture = await openStore('during_sync');
+    late DataService service;
+    final sent = <String>[];
+    service = DataService(fixture.store, ConfigService(fixture.store),
+      syncItemOverride: (item, payload) async {
+        sent.add('${payload['id']}');
+        if (payload['id'] == 'sos-new') {
+          await service.enqueue('notification', 'urgent', {
+            'id': 'sos-new_L2', 'sourceEntity': 'emergency', 'sourceId': 'sos-new',
+          });
+        }
+      });
+    try {
+      await service.enqueue('emergency', 'create', {'id': 'sos-new'});
+      service.online = true;
+      await service.sync();
+      for (var attempt = 0; attempt < 100 && (service.syncing || service.queue.isNotEmpty); attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(sent, ['sos-new', 'sos-new_L2']);
+      expect(service.queue, isEmpty);
+      expect(fixture.store.queue(), isEmpty);
+    } finally {
+      service.dispose();
+      await fixture.box.close();
+      await fixture.directory.delete(recursive: true);
+    }
+  });
 }

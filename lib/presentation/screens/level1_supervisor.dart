@@ -600,10 +600,11 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
   void _refreshEmergencyStatus(DataService data) {
     final id = activeEmergencyId;
     if (id == null) return;
-    final pending = data.queue.any((item) => item.entity == 'emergency' && (item.payload.contains('"id":"$id"') || item.payload.contains('"id": "$id"')));
+    final pending = data.hasPendingEmergencyAction(id);
+    final syncError = data.emergencySyncError(id);
     final record = data.operations.where((item) => '${item['id']}' == id && item['_entity'] == 'emergency').firstOrNull;
     final next = pending
-        ? 'البلاغ محفوظ محليًا وينتظر المزامنة.'
+        ? syncError ?? 'البلاغ محفوظ محليًا وينتظر المزامنة؛ لم يؤكد الخادم إرساله.'
         : record == null
             ? 'لا تتوفر حالة مؤكدة للبلاغ. تحقق من الاتصال والمزامنة.'
             : record['acknowledged'] == true
@@ -657,6 +658,14 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
       'statusLevel': 'critical',
       'isDeleted': false,
     });
+    // Lock immediately after durable local creation. Recipient lookups must
+    // never leave an already queued incident open for duplicate submission.
+    if (mounted) setState(() {
+      emergencyLock = true;
+      activeEmergencyId = id;
+      emergencyStatus = 'تم حفظ البلاغ محليًا بانتظار تأكيد الخادم.';
+      tab = 3;
+    });
     await d.enqueue('notification', 'urgent', {
       'id': '${id}_L2',
       'targetLayer': 'L2',
@@ -673,7 +682,8 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
     if (u.municipalityCoordinatorId != null && u.municipalityCoordinatorId!.isNotEmpty) {
       try {
         final coordinator = await FirebaseFirestore.instance
-            .collection('users').doc(u.municipalityCoordinatorId).get();
+            .collection('users').doc(u.municipalityCoordinatorId).get()
+            .timeout(const Duration(seconds: 5));
         councilCoordinatorId = coordinator.data()?['jscCoordinatorId']?.toString();
       } catch (_) {
         // Keep SOS usable offline; unresolved routing is not reported as delivered.
@@ -693,7 +703,8 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
     });
     String? unicefRecipientId;
     try {
-      final settings = await FirebaseFirestore.instance.collection('config').doc('global').get();
+      final settings = await FirebaseFirestore.instance.collection('config').doc('global').get()
+          .timeout(const Duration(seconds: 5));
       unicefRecipientId = settings.data()?['unicefSosRecipientUid']?.toString();
     } catch (_) {
       // The emergency is still recorded when recipient configuration is offline.
@@ -1331,6 +1342,9 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
   Widget _streets(ConfigService config) => ListView(
     padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
     children: [
+      if (emergencyLock)
+        const Card(child: Padding(padding: EdgeInsets.all(16), child: AppText(
+          'توثيق الشوارع متوقف بسبب بلاغ طوارئ مفتوح. تابع إرسال البلاغ من شاشة الطوارئ؛ يستأنف العمل بعد إغلاقه من المسؤول المخوّل.'))),
       if (!config.streetPhotosEnabled)
         const Card(child: Padding(padding: EdgeInsets.all(16), child: AppText('توثيق الشوارع معطّل من إعدادات المنظومة.')))
       else
@@ -1351,6 +1365,12 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
         ),
     ],
   );
+
+  Future<void> _retryEmergency() async {
+    final data = context.read<DataService>();
+    await data.retryPendingSync();
+    if (mounted) _refreshEmergencyStatus(data);
+  }
 
   Widget _emergency(ConfigService config) {
     final data = context.watch<DataService>();
@@ -1386,6 +1406,13 @@ class _Level1SupervisorState extends State<Level1SupervisorScreen> with Recovera
                 ),
                 if (emergencyStatus.isNotEmpty)
                   Padding(padding: const EdgeInsets.only(top: 10), child: AppText(emergencyStatus, textAlign: TextAlign.center)),
+                if (emergencyLock && activeEmergencyId != null &&
+                    data.hasPendingEmergencyAction(activeEmergencyId!))
+                  OutlinedButton.icon(
+                    onPressed: data.syncing ? null : _retryEmergency,
+                    icon: const Icon(Icons.sync),
+                    label: AppText(data.syncing ? 'جارٍ إرسال البلاغ...' : 'إعادة محاولة إرسال البلاغ'),
+                  ),
                 if (emergencyLock)
                   const Padding(
                     padding: EdgeInsets.only(top: 14),

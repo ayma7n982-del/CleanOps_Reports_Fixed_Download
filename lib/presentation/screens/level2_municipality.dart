@@ -297,6 +297,46 @@ class _Level2MunicipalityScreenState extends State<Level2MunicipalityScreen> {
     }
   }
 
+  Future<void> _closeMunicipalitySos(Map<String, dynamic> item) async {
+    final user = context.read<AuthService>().currentUser;
+    final service = context.read<DataService>();
+    final id = '${item['id']}';
+    if (user == null || user.role != 'municipality_coordinator' ||
+        service.hasPendingEmergencyAction(id) || item['acknowledged'] != true ||
+        !const ['acknowledged', 'resolved'].contains(item['status'])) return;
+    final controller = TextEditingController();
+    final note = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const AppText('إغلاق بلاغ الطوارئ واستئناف العمل'),
+        content: TextField(controller: controller, maxLines: 3,
+          decoration: const InputDecoration(labelText: 'الإجراءات المتخذة وسبب الإغلاق')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const AppText('إلغاء')),
+          FilledButton(onPressed: () {
+            if (controller.text.trim().isNotEmpty) Navigator.pop(dialogContext, controller.text.trim());
+          }, child: const AppText('اعتماد الإغلاق')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || note == null || note.isEmpty ||
+        context.read<AuthService>().currentUser?.id != user.id ||
+        service.hasPendingEmergencyAction(id)) return;
+    try {
+      final now = DateTime.now().toIso8601String();
+      await service.enqueue('emergency', 'sos_close', {
+        'id': id, 'status': 'closed', 'acknowledged': true,
+        'closedBy': user.id, 'closedAt': now, 'resolutionNote': note, 'updatedAt': now,
+      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: AppText('طلب الإغلاق محفوظ للمزامنة؛ يستأنف المشرف العمل بعد تأكيد الخادم.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('تعذر حفظ الإغلاق: $error')));
+    }
+  }
+
   Stream<Set<String>> _assignedLegacySosIds(String userId) =>
       FirebaseFirestore.instance.collection('operations')
           .where('_entity', isEqualTo: 'notification')
@@ -325,12 +365,14 @@ class _Level2MunicipalityScreenState extends State<Level2MunicipalityScreen> {
         final cases = source.where((item) =>
             item['_entity'] == 'emergency' &&
             item['isDeleted'] != true &&
-            item['acknowledged'] != true &&
-            item['status'] == 'urgent' &&
+            const ['urgent', 'acknowledged', 'resolved', 'secured', 'reopened'].contains(item['status']) &&
             (item['municipalityCoordinatorId'] == user.id ||
                 (assignments.data?.contains('${item['id']}') ?? false)))
             .take(15).toList();
         if (cases.isEmpty) {
+          if (snapshot.hasError && service.online) {
+            return const ListTile(title: AppText('تعذر تحميل بلاغات الطوارئ. تحقق من الاتصال وصلاحيات الحساب ثم أعد التحديث.'));
+          }
           if (snapshot.hasError && !service.online) {
             return const ListTile(title: AppText('أنت غير متصل؛ لا توجد بلاغات جديدة في الذاكرة المحلية.'));
           }
@@ -339,15 +381,21 @@ class _Level2MunicipalityScreenState extends State<Level2MunicipalityScreen> {
         return Column(children: cases.map((item) {
           final id = '${item['id']}';
           final pending = service.hasPendingEmergencyAction(id);
+          final canClose = item['acknowledged'] == true &&
+              const ['acknowledged', 'resolved'].contains(item['status']);
           return ListTile(
             title: AppText('بلاغ SOS — ${item['street'] ?? ''}'),
             subtitle: AppText(pending
-                ? 'تأكيد الاستلام محفوظ محليًا بانتظار الخادم'
-                : 'بانتظار تأكيد الاستلام'),
-            trailing: FilledButton(
-              onPressed: pending ? null : () => _acknowledgeMunicipalitySos(id),
-              child: const AppText('تأكيد الاستلام'),
-            ),
+                ? service.emergencySyncError(id) ?? 'الإجراء محفوظ محليًا بانتظار الخادم'
+                : canClose ? 'تم تأكيد الاستلام؛ بانتظار معالجة البلاغ وإغلاقه'
+                : 'حالة البلاغ: ${item['status']}'),
+            trailing: pending
+                ? IconButton(tooltip: 'إعادة محاولة المزامنة', onPressed: service.syncing ? null : service.retryPendingSync, icon: const Icon(Icons.sync))
+                : canClose
+                    ? FilledButton(onPressed: () => _closeMunicipalitySos(item), child: const AppText('إغلاق البلاغ'))
+                    : item['status'] == 'urgent'
+                        ? FilledButton(onPressed: () => _acknowledgeMunicipalitySos(id), child: const AppText('تأكيد الاستلام'))
+                        : null,
           );
         }).toList());
       },
