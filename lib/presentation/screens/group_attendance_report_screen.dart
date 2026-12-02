@@ -22,7 +22,7 @@ import '../../core/services/data_service.dart';
 import '../../core/services/pdf_file_saver.dart';
 import '../widgets/app_design.dart';
 
-/// One group, twenty consecutive calendar days. Blank cells mean no record.
+/// Group attendance for the selected reporting period.
 class GroupAttendanceReportScreen extends StatefulWidget {
   const GroupAttendanceReportScreen({super.key});
 
@@ -31,7 +31,8 @@ class GroupAttendanceReportScreen extends StatefulWidget {
 }
 
 class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScreen> {
-  DateTime start = DateTime.now().subtract(const Duration(days: 19));
+  DateTime start = DateTime.now().subtract(const Duration(days: 6));
+  int periodDays = 7;
   String? groupId;
   List<Map<String, dynamic>> roster = [];
   bool busy = false;
@@ -111,14 +112,15 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
   @override
   Widget build(BuildContext context) {
     final actor = context.watch<AuthService>().currentUser;
-    final end = start.add(const Duration(days: 19));
+    final end = DateTime(start.year, start.month, start.day + periodDays - 1);
+    final endExclusive = DateTime(end.year, end.month, end.day + 1);
     final operations = context.watch<DataService>().operations;
     final visibleRoster = actor == null ? <Map<String, dynamic>>[] : roster.where((r) => _visible(r, actor)).toList();
     final records = actor == null ? <Map<String, dynamic>>[] : operations.where((r) {
       if (r['_entity'] != 'attendance' || r['isDeleted'] == true || !_visible(r, actor)) return false;
       final day = _date(r['date'] ?? r['createdAt'] ?? r['timestamp']);
       return day != null && !day.isBefore(DateTime(start.year, start.month, start.day)) &&
-          day.isBefore(end.add(const Duration(days: 1)));
+          day.isBefore(endExclusive);
     }).toList();
     final groups = <String, String>{};
     for (final r in [...visibleRoster, ...records]) {
@@ -161,16 +163,28 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
       return '';
     }
     return Scaffold(
-      appBar: AppBar(title: const AppText('حضور وغياب المجموعة - 20 يومًا')),
+      appBar: AppBar(title: const AppText('كشف حضور وانصراف المجموعة')),
       body: Directionality(textDirection: ui.TextDirection.rtl, child: ListView(
         padding: const EdgeInsets.all(16), children: [
-          const Text('اختر المجموعة وبداية فترة التقرير. تُعرض السجلات الفعلية؛ الخانة الخالية تعني عدم وجود تسجيل.'),
+          const Text('اختر المجموعة وبداية فترة التقرير. تُعرض السجلات الفعلية؛ الشرطة في الكشف تعني عدم وجود تسجيل.'),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             value: selected,
             decoration: const InputDecoration(labelText: 'المجموعة', border: OutlineInputBorder()),
             items: groups.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(),
             onChanged: busy ? null : (value) => setState(() => groupId = value),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<int>(
+            value: periodDays,
+            decoration: const InputDecoration(labelText: 'مدة الكشف', border: OutlineInputBorder()),
+            items: const [
+              DropdownMenuItem(value: 7, child: Text('أسبوع — ٧ أيام')),
+              DropdownMenuItem(value: 20, child: Text('٢٠ يومًا')),
+            ],
+            onChanged: busy ? null : (value) {
+              if (value != null) setState(() => periodDays = value);
+            },
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(onPressed: busy ? null : () async {
@@ -189,6 +203,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
               try {
                 final pdf = await _buildPdf(
                   persons: persons, statuses: statuses, group: groups[selected] ?? selected!,
+                  periodStart: start, dayCount: periodDays,
                   municipality: firstValue(['municipalityName', 'municipality']),
                   council: firstValue(['councilName']),
                   cycle: firstValue(['cycleName', 'cycleId', 'cycle']),
@@ -206,6 +221,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
               try {
                 final pdf = await _buildPdf(
                   persons: persons, statuses: statuses, group: groups[selected] ?? selected!,
+                  periodStart: start, dayCount: periodDays,
                   municipality: firstValue(['municipalityName', 'municipality']),
                   council: firstValue(['councilName']),
                   cycle: firstValue(['cycleName', 'cycleId', 'cycle']),
@@ -226,6 +242,8 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
     required List<MapEntry<String, Map<String, dynamic>>> persons,
     required Map<String, String> statuses,
     required String group,
+    required DateTime periodStart,
+    required int dayCount,
     required String municipality,
     required String council,
     required String cycle,
@@ -245,81 +263,135 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
     final municipalityLabel = municipality.isNotEmpty ? municipality : (prefs.getString('report_municipality_name') ?? 'غير محددة');
     final councilLabel = council.isNotEmpty ? council : (prefs.getString('report_council_name') ?? 'غير محدد');
     final cycleLabel = cycle.isNotEmpty ? cycle : (prefs.getString('report_project_name') ?? 'غير محددة');
-    final days = List.generate(20, (i) => start.add(Duration(days: i)));
-    String status(String id, DateTime day) => statuses['$id|${DateFormat('yyyy-MM-dd').format(day)}'] ?? '';
-    bool present(String s) => ['present', 'حضور', 'late', 'متأخر'].contains(s);
-    bool absent(String s) => ['absent', 'غياب', 'excused_absence', 'unexcused_absence'].contains(s);
-    bool leave(String s) => ['leave', 'on_leave', 'إجازة', 'permission', 'إذن خاص'].contains(s);
-    bool mission(String s) => ['mission', 'on_duty', 'مهمة'].contains(s);
-    final all = [for (final p in persons) for (final day in days) status(p.key, day)];
-    final presence = all.where(present).length, absence = all.where(absent).length;
-    final leaveCount = all.where(leave).length, missionCount = all.where(mission).length;
-    final rate = persons.isEmpty ? 0 : (presence * 100 / (persons.length * 20)).round();
-    pw.Widget label(String value, {double size = 9, PdfColor color = PdfColors.blueGrey900, bool strong = false}) =>
-        pw.Text(value, textDirection: pw.TextDirection.rtl, style: pw.TextStyle(font: strong ? bold : regular, fontSize: size, color: color));
-    pw.Widget metric(String title, String value, PdfColor color) => pw.Expanded(child: pw.Container(
-      padding: const pw.EdgeInsets.all(9), margin: const pw.EdgeInsets.only(left: 5),
-      decoration: pw.BoxDecoration(color: PdfColors.grey100, borderRadius: pw.BorderRadius.circular(7)),
-      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [label(title, size: 8), label(value, size: 17, color: color, strong: true)]),
+    final days = List.generate(dayCount, (index) => DateTime(
+      periodStart.year, periodStart.month, periodStart.day + index,
     ));
-    pw.Widget cell(String value, {PdfColor? bg, PdfColor color = PdfColors.blueGrey900, bool strong = false}) =>
-        pw.Container(height: 30, alignment: pw.Alignment.center, padding: const pw.EdgeInsets.symmetric(horizontal: 3),
-          color: bg, child: label(value, size: 7.6, color: color, strong: strong));
-    pw.Widget mark(String s) {
-      if (present(s)) return cell('ح', bg: PdfColors.green50, color: PdfColors.green700, strong: true);
-      if (absent(s)) return cell('غ', bg: PdfColors.red50, color: PdfColors.red700, strong: true);
-      if (leave(s)) return cell('إ', bg: PdfColors.orange50, color: PdfColors.orange800, strong: true);
-      if (mission(s)) return cell('م', bg: PdfColors.purple50, color: PdfColors.purple700, strong: true);
-      return cell('—', color: PdfColors.grey500);
-    }
+    final weekly = dayCount == 7;
+    final dateKey = DateFormat('yyyy-MM-dd', 'en');
+    final shortDate = DateFormat('dd/MM', 'en');
+    final fullDate = DateFormat('dd/MM/yyyy', 'en');
+    const weekdays = [
+      'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد',
+    ];
+
+    const ink = PdfColor.fromInt(0xFF182D3E);
+    const muted = PdfColor.fromInt(0xFF466171);
+    const headerFill = PdfColor.fromInt(0xFFEDF4F3);
+    const alternateFill = PdfColor.fromInt(0xFFF7FAFA);
+    const grid = PdfColor.fromInt(0xFFD3E2DF);
+    const margin = 28.0;
+    const headerHeight = 42.0;
+    const rowHeight = 28.0;
+    const weekdayDateGap = 3.0;
+    const horizontalInset = 6.0;
+    const nameWidth = 190.0;
     final issuedAt = DateTime.now();
+
+    pw.Widget cell(String value, {
+      bool heading = false,
+      bool name = false,
+      PdfColor color = ink,
+    }) => pw.Container(
+      // A minimum height lets long Arabic names wrap without clipping.
+      constraints: pw.BoxConstraints(minHeight: heading ? headerHeight : rowHeight),
+      alignment: name ? pw.Alignment.centerRight : pw.Alignment.center,
+      padding: pw.EdgeInsets.symmetric(horizontal: name ? horizontalInset : 2, vertical: 4),
+      child: pw.Text(value, textAlign: name ? pw.TextAlign.right : pw.TextAlign.center,
+        style: pw.TextStyle(font: heading || !name ? bold : regular,
+          fontSize: heading || name ? 9 : 9.5, color: color)),
+    );
+
+    pw.Widget dayHeading(DateTime day) => pw.Container(
+      height: headerHeight,
+      alignment: pw.Alignment.center,
+      child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
+        pw.Text(weekdays[day.weekday - 1],
+          style: pw.TextStyle(font: bold, fontSize: weekly ? 9.5 : 7, color: ink)),
+        pw.SizedBox(height: weekdayDateGap),
+        pw.Text(shortDate.format(day), textDirection: pw.TextDirection.ltr,
+          style: pw.TextStyle(font: regular, fontSize: weekly ? 8.5 : 7, color: muted)),
+      ]),
+    );
+
+    String mark(String status) => switch (status.trim()) {
+      'present' || 'حضور' || 'late' || 'متأخر' => 'ح',
+      'absent' || 'غياب' || 'excused_absence' || 'unexcused_absence' => 'غ',
+      'leave' || 'on_leave' || 'إجازة' || 'permission' || 'إذن خاص' => 'إ',
+      'mission' || 'on_duty' || 'مهمة' => 'م',
+      _ => '—',
+    };
+
+    final attendance = [
+      for (final person in persons)
+        [for (final day in days) mark(statuses['${person.key}|${dateKey.format(day)}'] ?? '')],
+    ];
+    // PDF tables lay out columns left to right even in an RTL report.
+    // Keep the logical row in reading order and reverse it with its widths.
+    final widths = <pw.TableColumnWidth>[
+      const pw.FixedColumnWidth(nameWidth),
+      if (!weekly) const pw.FixedColumnWidth(50),
+      for (final _ in days) const pw.FlexColumnWidth(),
+      const pw.FixedColumnWidth(76),
+      if (!weekly) for (var i = 0; i < 3; i++) const pw.FixedColumnWidth(40),
+    ].reversed.toList();
+
     final doc = pw.Document();
     doc.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a3.landscape, margin: const pw.EdgeInsets.all(26),
+      pageFormat: weekly ? PdfPageFormat.a4.landscape : PdfPageFormat.a3.landscape,
+      margin: const pw.EdgeInsets.all(margin),
       textDirection: pw.TextDirection.rtl,
       theme: pw.ThemeData.withFont(base: regular, bold: bold),
-      header: (_) => pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Column(children: [
-        officialReportHeader(
-          regular: regular, bold: bold, title: 'تقرير حضور وغياب المجموعة',
-          issuedAt: issuedAt,
-          municipality: municipalityLabel, council: councilLabel,
+      header: (_) => officialReportHeader(
+        regular: regular, bold: bold,
+        title: weekly ? 'التقرير الأسبوعي للحضور والانصراف' : 'تقرير حضور وغياب المجموعة',
+        issuedAt: issuedAt,
+        municipality: municipalityLabel, council: councilLabel,
         municipalityLogo: municipalityLogo, councilLogo: councilLogo, unicefLogo: unicefLogo,
-          details: [
-            'الدورة: $cycleLabel', 'المجموعة: $group',
-            'الفترة: ${DateFormat('dd/MM/yyyy').format(start)} – ${DateFormat('dd/MM/yyyy').format(days.last)}',
-          ],
-        ),
-        pw.Row(children: [metric('عدد الأفراد', '${persons.length}', PdfColors.teal700), metric('نسبة الحضور', '$rate%', PdfColors.green700),
-          metric('إجمالي الغياب', '$absence', PdfColors.red700), metric('إجازة / مهمة', '${leaveCount + missionCount}', PdfColors.orange800)]),
-        pw.SizedBox(height: 10),
-      ])),
+        details: [
+          'المجموعة: $group', 'الدورة: $cycleLabel',
+          'الفترة: ${fullDate.format(days.first)} – ${fullDate.format(days.last)}',
+        ],
+      ),
       footer: (context) => officialReportFooter(context, font: regular,
         note: 'ح: حضور  •  غ: غياب  •  إ: إجازة/إذن  •  م: مهمة  •  —: لا يوجد تسجيل'),
-      build: (_) => [pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Table(
-        border: pw.TableBorder.all(color: PdfColors.teal100, width: .5),
-        columnWidths: {0: const pw.FixedColumnWidth(32), 1: const pw.FixedColumnWidth(130), 2: const pw.FixedColumnWidth(55),
-          for (var i = 3; i < 23; i++) i: const pw.FixedColumnWidth(30),
-          23: const pw.FixedColumnWidth(42), 24: const pw.FixedColumnWidth(42),
-          25: const pw.FixedColumnWidth(42), 26: const pw.FixedColumnWidth(45)},
-        children: [
-          pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.teal700), children: [
-            for (final h in ['#', 'الاسم', 'الصفة', ...days.map((d) => '${d.day}/${d.month}'), 'حضور', 'غياب', 'إجازة', 'النسبة'])
-              cell(h, color: PdfColors.white, strong: true),
-          ]),
-          for (var i = 0; i < persons.length; i++)
-            pw.TableRow(decoration: pw.BoxDecoration(color: '${persons[i].value['role'] ?? persons[i].value['workerRole']}' == 'group_supervisor'
-                ? PdfColors.teal50 : PdfColors.white), children: [
-              cell('${i + 1}'), cell(_name(persons[i].value), strong: true),
-              cell('${persons[i].value['role'] ?? persons[i].value['workerRole']}' == 'group_supervisor' ? 'مشرف' : 'عامل'),
-              for (final day in days) mark(status(persons[i].key, day)),
-              cell('${days.where((d) => present(status(persons[i].key, d))).length}'),
-              cell('${days.where((d) => absent(status(persons[i].key, d))).length}'),
-              cell('${days.where((d) => leave(status(persons[i].key, d))).length}'),
-              cell('${(days.where((d) => present(status(persons[i].key, d))).length * 100 / 20).round()}%'),
-            ]),
-        ],
-      )),
-      officialReportSignatures(font: bold, roles: attendanceSignatureRoles),
+      build: (_) => [
+        pw.Table(
+          border: pw.TableBorder.all(color: grid, width: .45),
+          columnWidths: {for (var i = 0; i < widths.length; i++) i: widths[i]},
+          children: [
+            pw.TableRow(
+              repeat: true,
+              decoration: const pw.BoxDecoration(color: headerFill),
+              children: <pw.Widget>[
+                cell(weekly ? 'اسم العامل' : 'الاسم', heading: true, name: true),
+                if (!weekly) cell('الصفة', heading: true),
+                for (final day in days) dayHeading(day),
+                cell('مجموع الحضور', heading: true),
+                if (!weekly)
+                  for (final label in ['غياب', 'إجازة', 'النسبة']) cell(label, heading: true),
+              ].reversed.toList(),
+            ),
+            for (var i = 0; i < persons.length; i++)
+              pw.TableRow(
+                decoration: pw.BoxDecoration(color: i.isOdd ? alternateFill : PdfColors.white),
+                children: <pw.Widget>[
+                  cell(_name(persons[i].value), name: true),
+                  if (!weekly)
+                    cell((persons[i].value['role'] ?? persons[i].value['workerRole']) ==
+                        'group_supervisor' ? 'مشرف' : 'عامل'),
+                  for (final value in attendance[i]) cell(value,
+                    color: value == 'غ' ? PdfColors.red800 : value == '—' ? muted : ink),
+                  cell('${attendance[i].where((value) => value == 'ح').length}'),
+                  if (!weekly) ...[
+                    cell('${attendance[i].where((value) => value == 'غ').length}'),
+                    cell('${attendance[i].where((value) => value == 'إ').length}'),
+                    cell('${(attendance[i].where((value) => value == 'ح').length * 100 / dayCount).round()}%'),
+                  ],
+                ].reversed.toList(),
+              ),
+          ],
+        ),
+        officialReportSignatures(font: bold, roles: attendanceSignatureRoles),
       ],
     ));
     return Uint8List.fromList(await doc.save());
