@@ -1,3 +1,4 @@
+import '../../core/services/official_report_footer.dart';
 import '../../core/services/official_report_header.dart';
 import '../widgets/app_navigation_bar.dart';
 import 'dart:typed_data';
@@ -297,7 +298,8 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
         if (projectName.isNotEmpty) '${english ? 'Cycle' : 'الدورة'}: $projectName',
         '${_monthLabel(!english)} • ${periodMode == 'second' ? 16 : 1}–${periodMode == 'first' ? 15 : daysInMonth}',
       ],
-    ), build: (_) => [
+    ), footer: (context) => officialReportFooter(context, font: regular, english: english),
+    build: (_) => [
       pw.Directionality(textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, child: pw.Table(border: pw.TableBorder.all(color: PdfColors.grey400, width: .35), columnWidths: {0: const pw.FixedColumnWidth(90), for (var d=1; d<= (periodMode == 'first' ? 15 : daysInMonth - (periodMode == 'second' ? 15 : 0)); d++) d: const pw.FixedColumnWidth(22)}, children: rows)),
       pw.SizedBox(height: 8), pw.Text(english ? 'Present: ✓   Absent: ×   Excused: E   Unexcused: U   No entry: —' : 'حضور: ✓   غياب: ×   بعذر: م   دون عذر: غ   لا يوجد تسجيل: —', style: pw.TextStyle(font: regular, fontSize: 7)),
     ]));

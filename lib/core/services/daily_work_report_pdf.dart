@@ -1,3 +1,4 @@
+import 'official_report_footer.dart';
 import 'official_report_header.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -96,14 +97,8 @@ class DailyWorkReportPdf {
         municipalityLogo: municipalityLogo, councilLogo: councilLogo, unicefLogo: unicefLogo,
       details: ['${_weekday(workDate)} ${DateFormat('dd/MM/yyyy').format(workDate)}'],
     );
-    pw.Widget footer(pw.Context context) => pw.Directionality(textDirection: pw.TextDirection.rtl,
-        child: pw.Column(children: [
-          pw.Divider(color: PdfColors.teal100),
-          pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-            text('المصدر: تقرير المجموعة المحفوظ وسجلات الحضور والنقلات المرتبطة به', size: 7),
-            text('صفحة ${context.pageNumber} من ${context.pagesCount}', size: 7),
-          ]),
-        ]));
+    pw.Widget footer(pw.Context context) => officialReportFooter(context,
+      font: regular, note: 'المصدر: تقرير المجموعة المحفوظ وسجلات الحضور والنقلات المرتبطة به');
     pw.Widget metadata(String label, String value) => pw.Expanded(child: pw.Container(
         padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         margin: const pw.EdgeInsets.only(left: 6),
@@ -271,13 +266,7 @@ class DailyWorkReportPdf {
           sectionTitle('03', 'العوائق والمقترحات'),
           ...paragraph('المشكلات أو العوائق', 'problems'),
           ...paragraph('المقترحات', 'suggestions'),
-          pw.SizedBox(height: 16),
-          pw.Directionality(textDirection: pw.TextDirection.rtl,
-              child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-                text('إعداد: ____________________', size: 8),
-                text('مراجعة منسق البلدية: ____________________', size: 8),
-                text('اعتماد مجلس الخدمات: ____________________', size: 8),
-              ])),
+          officialReportSignatures(font: bold, roles: attendanceSignatureRoles),
         ]));
     return Uint8List.fromList(await doc.save());
   }

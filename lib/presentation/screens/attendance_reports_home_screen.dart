@@ -1,3 +1,4 @@
+import '../../core/services/official_report_footer.dart';
 import '../../core/services/official_report_header.dart';
 import '../widgets/app_navigation_bar.dart';
 import 'dart:ui' as ui;
@@ -225,7 +226,8 @@ class _AttendanceReportsHomeScreenState extends State<AttendanceReportsHomeScree
         if (projectName.isNotEmpty) '${en ? 'Cycle' : 'الدورة'}: $projectName',
         '${en ? 'Attendance date' : 'تاريخ الدوام'}: ${DateFormat('dd/MM/yyyy').format(selectedDate)}',
       ],
-    ), build: (_) => [
+    ), footer: (context) => officialReportFooter(context, font: regular, english: en),
+    build: (_) => [
       pw.Container(
         padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 10),
         decoration: pw.BoxDecoration(color: PdfColors.blue50, borderRadius: pw.BorderRadius.circular(6)),

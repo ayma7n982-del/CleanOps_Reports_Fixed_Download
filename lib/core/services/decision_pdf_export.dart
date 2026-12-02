@@ -1,3 +1,4 @@
+import 'official_report_footer.dart';
 import 'official_report_header.dart';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -319,9 +320,8 @@ Future<Uint8List> buildDecisionPdf({required DecisionAnalytics data,
       regular: regular, bold: bold, title: 'تقرير الإجراءات والقرارات',
       issuedAt: issuedAt,
     ),
-    footer: (c) => pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-      children: [text('قراءة تحليلية للسجلات المتاحة • $quality', size: 7),
-        text('${c.pageNumber} / ${c.pagesCount}', size: 8)]),
+    footer: (context) => officialReportFooter(context, font: regular,
+      note: 'قراءة تحليلية للسجلات المتاحة • $quality'),
     build: (_) => content));
   return doc.save();
 }

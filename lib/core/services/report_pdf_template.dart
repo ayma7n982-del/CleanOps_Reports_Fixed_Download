@@ -1,3 +1,4 @@
+import 'official_report_footer.dart';
 import 'official_report_header.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -114,7 +115,14 @@ class ReportPdfTemplate {
               child: pw.Text(value, style: pw.TextStyle(font: regular, fontSize: 8)))],
           )]),
       ],
-      _section(t('الاعتماد والتوقيع','Review and signatures'),[pw.Text('${t('معدّ التقرير: ','Prepared by: ')}${snapshot.preparer ?? user?.name ?? t('النظام','System')}',style:pw.TextStyle(font:regular,fontSize:9)),pw.Text(t('المراجع: ____________________','Reviewer: ____________________'),style:pw.TextStyle(font:regular,fontSize:9)),pw.Text(snapshot.reviewer == null ? t('المعتمد: ____________________    التاريخ: __________','Approved by: ____________________    Date: __________') : '${t('المعتمد','Approved by')}: ${snapshot.reviewer}    ${snapshot.approvalTime ?? ''}',style:pw.TextStyle(font:regular,fontSize:9))]),
+      officialReportSignatures(
+        font: bold, english: english,
+        roles: [t('معدّ التقرير', 'Prepared by'), t('المراجع', 'Reviewed by'),
+          t('المعتمد', 'Approved by')],
+        names: [snapshot.preparer ?? user?.name ?? '', '',
+          [snapshot.reviewer, snapshot.approvalTime]
+            .whereType<String>().where((value) => value.isNotEmpty).join(' • ')],
+      ),
     ];
   }
   pw.Widget header(pw.Context context) => officialReportHeader(
@@ -128,6 +136,7 @@ class ReportPdfTemplate {
     ],
   );
 
-  pw.Widget footer(pw.Context context)=>pw.Container(padding:const pw.EdgeInsets.only(top:5),decoration:const pw.BoxDecoration(border:pw.Border(top:pw.BorderSide(color:PdfColors.grey300))),child:pw.Row(children:[pw.Expanded(child:pw.Text('${t('صادر عن: ','Issued by: ')}${snapshot.preparer ?? user?.name ?? t('النظام','System')}',style:pw.TextStyle(font:regular,fontSize:7))),pw.Text(t('صفحة ${context.pageNumber} من ${context.pagesCount}','Page ${context.pageNumber} of ${context.pagesCount}'),style:pw.TextStyle(font:bold,fontSize:7))]));
+  pw.Widget footer(pw.Context context) =>
+      officialReportFooter(context, font: regular, english: english);
   pw.MultiPage page()=>pw.MultiPage(maxPages:500,pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.fromLTRB(28,32,28,32),textDirection:english ? pw.TextDirection.ltr : pw.TextDirection.rtl,header:header,footer:footer,theme:pw.ThemeData.withFont(base:regular,bold:bold),build:(_)=>build());
 }

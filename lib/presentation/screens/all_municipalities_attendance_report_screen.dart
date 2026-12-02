@@ -1,3 +1,4 @@
+import '../../core/services/official_report_footer.dart';
 import '../../core/services/official_report_header.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -292,11 +293,8 @@ class _AllMunicipalitiesAttendanceReportScreenState
         municipalityLogo: null, councilLogo: councilLogo, unicefLogo: unicefLogo,
       details: ['الدورة: $cycle', 'الفترة: ${_day(start)} – ${_day(days.last)}'],
     );
-    pw.Widget footer(pw.Context context) => pw.Directionality(textDirection: pw.TextDirection.rtl,
-        child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          txt('الأعداد يومية للأفراد، المشرفون ضمن الحالات • ح/غ = حضور/غياب • — = لا يوجد تسجيل', size: 8),
-          txt('صفحة ${context.pageNumber} من ${context.pagesCount}', size: 8),
-        ]));
+    pw.Widget footer(pw.Context context) => officialReportFooter(context,
+      font: regular, note: 'الأعداد يومية للأفراد • ح/غ = حضور/غياب • — = لا يوجد تسجيل');
     pw.Widget metric(String label, String number) => pw.Expanded(child: pw.Container(
         padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         margin: const pw.EdgeInsets.only(left: 7),
@@ -397,12 +395,7 @@ class _AllMunicipalitiesAttendanceReportScreenState
                   pw.SizedBox(height: 5),
                   txt('تكتب الخانة حضور/غياب. تشمل إجماليات الحضور والغياب والإجازة والمهمة وعدم التسجيل العمال والمشرفين، ولا يظهر اسم أي فرد.', size: 9),
                 ])),
-            pw.SizedBox(height: 18),
-            pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-              txt('إعداد التقرير: ____________________', size: 9),
-              txt('مراجعة مجلس الخدمات: ____________________', size: 9),
-              txt('تاريخ الاعتماد: ____________________', size: 9),
-            ]),
+            officialReportSignatures(font: bold, roles: const ['منسق البلدية', 'منسق مجلس الخدمات']),
           ]));
     }
     return Uint8List.fromList(await doc.save());

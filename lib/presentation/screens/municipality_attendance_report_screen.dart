@@ -1,3 +1,4 @@
+import '../../core/services/official_report_footer.dart';
 import '../../core/services/official_report_header.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -253,11 +254,8 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
         municipalityLogo: logos[0], councilLogo: logos[1], unicefLogo: logos[2],
       details: ['الدورة: $cycle', 'الفترة: ${_day(start)} – ${_day(days.last)}'],
     );
-    pw.Widget footer(pw.Context context) => pw.Directionality(textDirection: pw.TextDirection.rtl,
-        child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          txt('ح: حضور  •  غ: غياب  •  إ: إجازة/إذن  •  م: مهمة  •  —: لا يوجد تسجيل'),
-          txt('صفحة ${context.pageNumber} من ${context.pagesCount}'),
-        ]));
+    pw.Widget footer(pw.Context context) => officialReportFooter(context,
+      font: regular, note: 'ح: حضور  •  غ: غياب  •  إ: إجازة/إذن  •  م: مهمة  •  —: لا يوجد تسجيل');
     final doc = pw.Document();
     final sorted = groups.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
     final all = sorted.expand((e) => e.value).toList();
@@ -309,12 +307,7 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
                 pw.SizedBox(height: 3),
                 txt('الصف المظلل للمشرف؛ وتعرض الصفحات التالية الأسماء المسجلة في كل مجموعة على حدة.', size: 9),
               ])),
-          pw.SizedBox(height: 18),
-          pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-            txt('إعداد منسق البلدية: ____________________', size: 9),
-            txt('مراجعة مجلس الخدمات: ____________________', size: 9),
-            txt('تاريخ الاعتماد: ____________________', size: 9),
-          ]),
+          officialReportSignatures(font: bold, roles: const ['منسق البلدية', 'منسق مجلس الخدمات']),
         ]));
     for (final group in sorted) {
       final people = [...group.value]..sort((a, b) {
@@ -353,6 +346,7 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
                       cell('${days.where((day) => mark(people[i], day) == kind).length}'),
                   ]),
               ])),
+            officialReportSignatures(font: bold, roles: attendanceSignatureRoles),
           ]));
     }
     return Uint8List.fromList(await doc.save());

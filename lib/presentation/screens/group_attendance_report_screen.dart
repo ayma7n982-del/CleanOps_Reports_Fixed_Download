@@ -1,3 +1,4 @@
+import '../../core/services/official_report_footer.dart';
 import '../../core/services/official_report_header.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -292,16 +293,8 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
           metric('إجمالي الغياب', '$absence', PdfColors.red700), metric('إجازة / مهمة', '${leaveCount + missionCount}', PdfColors.orange800)]),
         pw.SizedBox(height: 10),
       ])),
-      footer: (_) => pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Column(children: [
-        pw.Divider(color: PdfColors.teal100),
-        label('ح: حاضر   غ: غائب   إ: إجازة/إذن   م: مهمة   —: لا يوجد تسجيل', size: 8),
-        pw.SizedBox(height: 16),
-        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          label('إعداد مشرف المجموعة: ______________', size: 8),
-          label('مراجعة منسق البلدية: ______________', size: 8),
-          label('اعتماد مجلس الخدمات: ______________', size: 8),
-        ]),
-      ])),
+      footer: (context) => officialReportFooter(context, font: regular,
+        note: 'ح: حضور  •  غ: غياب  •  إ: إجازة/إذن  •  م: مهمة  •  —: لا يوجد تسجيل'),
       build: (_) => [pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Table(
         border: pw.TableBorder.all(color: PdfColors.teal100, width: .5),
         columnWidths: {0: const pw.FixedColumnWidth(32), 1: const pw.FixedColumnWidth(130), 2: const pw.FixedColumnWidth(55),
@@ -325,7 +318,9 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
               cell('${(days.where((d) => present(status(persons[i].key, d))).length * 100 / 20).round()}%'),
             ]),
         ],
-      ))],
+      )),
+      officialReportSignatures(font: bold, roles: attendanceSignatureRoles),
+      ],
     ));
     return Uint8List.fromList(await doc.save());
   }
