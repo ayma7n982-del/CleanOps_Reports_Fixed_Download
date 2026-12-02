@@ -5,6 +5,18 @@ plugins {
     id "com.google.gms.google-services"
 }
 
+def releaseSigningFile = rootProject.file('key.properties')
+def releaseSigningProperties = new Properties()
+if (releaseSigningFile.isFile()) {
+    releaseSigningFile.withInputStream { releaseSigningProperties.load(it) }
+}
+def releaseKeystore = releaseSigningProperties['storeFile']
+        ? file(releaseSigningProperties['storeFile'])
+        : rootProject.file('missing-release.keystore')
+
+// SHA-256 of the certificate shipped in CleanOps-latest.apk (versionCode 17).
+def distributedCertificate = 'a2e001971b3d14a4fcaf9f94d99d185f2e870e81da58705a472bfe078ed5fa3b'
+
 android {
     namespace "com.solidwaste.solid_waste_operations"
     compileSdk flutter.compileSdkVersion
@@ -29,24 +41,37 @@ android {
 
     signingConfigs {
         release {
-            def propsFile = rootProject.file('key.properties')
-            if (propsFile.exists()) {
-                def props = new Properties()
-                propsFile.withInputStream { props.load(it) }
-                keyAlias props['keyAlias']
-                keyPassword props['keyPassword']
-                storeFile props['storeFile'] ? file(props['storeFile']) : null
-                storePassword props['storePassword']
-            }
+            keyAlias (releaseSigningProperties['keyAlias'] ?: 'missing-release-alias')
+            keyPassword (releaseSigningProperties['keyPassword'] ?: 'missing-release-password')
+            storeFile releaseKeystore
+            storePassword (releaseSigningProperties['storePassword'] ?: 'missing-release-password')
         }
     }
 
     buildTypes {
         release {
-            signingConfig file('../key.properties').exists() ? signingConfigs.release : signingConfigs.debug
+            signingConfig signingConfigs.release
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+tasks.matching { it.name == 'validateSigningRelease' }.configureEach {
+    doFirst {
+        if (!releaseSigningFile.isFile() || !releaseKeystore.isFile() ||
+                !releaseSigningProperties['keyAlias'] || !releaseSigningProperties['storePassword'] ||
+                !releaseSigningProperties['keyPassword']) {
+            throw new GradleException('Configure android/key.properties with the original CleanOps release keystore.')
+        }
+        def keystore = java.security.KeyStore.getInstance(
+                releaseKeystore, releaseSigningProperties.getProperty('storePassword').toCharArray())
+        def certificate = keystore.getCertificate(releaseSigningProperties.getProperty('keyAlias'))
+        def fingerprint = certificate == null ? null : java.security.MessageDigest
+                .getInstance('SHA-256').digest(certificate.encoded).encodeHex().toString()
+        if (fingerprint != distributedCertificate) {
+            throw new GradleException('CleanOps signing certificate does not match the distributed APK.')
         }
     }
 }
