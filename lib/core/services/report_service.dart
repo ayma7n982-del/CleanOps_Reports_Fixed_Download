@@ -153,8 +153,9 @@ class ReportSnapshot {
   double get attendanceRate => attendance + absence == 0 ? 0 : (attendance / (attendance + absence)).clamp(0.0, 1.0).toDouble();
 }
 
-// Owned by the open attendance report. Each filter uses the same scoped reads,
-// including an in-flight read when the user changes filters rapidly.
+// Owned by the open report screen. Every filter reuses the same scoped reads,
+// including in-flight reads when the user changes filters rapidly. A manual
+// refresh creates a new ReportService and therefore fetches fresh sources.
 class _AttendanceSources {
   final Object scope;
   final Map<String, Future<QuerySnapshot<Map<String, dynamic>>>> queries = {};
@@ -206,12 +207,10 @@ class ReportService {
         identical(data.operations, _verifiedOperations) && _verifiedAt != null &&
         now.difference(_verifiedAt!) < const Duration(seconds: 60);
     final attendanceScope = (scope, data.online);
-    if (reuseOperations && reportType == 'absence' &&
-        _attendanceSources?.scope != attendanceScope) {
+    if (reuseOperations && _attendanceSources?.scope != attendanceScope) {
       _attendanceSources = _AttendanceSources(attendanceScope);
     }
-    final attendanceSources = reuseOperations && reportType == 'absence'
-        ? _attendanceSources : null;
+    final attendanceSources = reuseOperations ? _attendanceSources : null;
     late final List<Map<String, dynamic>> cached;
     late final bool refreshed;
     if (attendanceSources != null) {
