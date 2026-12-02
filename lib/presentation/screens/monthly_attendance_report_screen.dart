@@ -258,14 +258,82 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
     final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Regular.ttf'));
     final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'));
     final english = exportLanguage == 'en';
-    final headers = <pw.Widget>[
-      pw.Container(width: 90, padding: const pw.EdgeInsets.all(3), child: pw.Text(english ? 'Worker / Supervisor' : 'العامل / المشرف', style: pw.TextStyle(font: bold, fontSize: 6))),
-      for (var d = (periodMode == 'second' ? 16 : 1); d <= (periodMode == 'first' ? 15 : daysInMonth); d++) pw.Container(width: 22, padding: const pw.EdgeInsets.all(1), child: pw.Column(children: [pw.Text(_weekday(DateTime(month.year, month.month, d), !english), style: pw.TextStyle(font: regular, fontSize: 5)), pw.Text('$d', style: pw.TextStyle(font: bold, fontSize: 6))])),
+    final wholeMonth = periodMode == 'month';
+    final firstDay = periodMode == 'second' ? 16 : 1;
+    final lastDay = periodMode == 'first' ? 15 : daysInMonth;
+    final days = [for (var day = firstDay; day <= lastDay; day++) day];
+    final reportMonth = _monthLabel(!english);
+    final calendarMonth = month;
+    final pageFormat = wholeMonth ? PdfPageFormat.a3.landscape : PdfPageFormat.a4.landscape;
+    const margin = 28.0;
+    const headerHeight = 42.0;
+    const rowHeight = 28.0;
+    const weekdayDateGap = 3.0;
+    const grid = PdfColor.fromInt(0xFFD3E2DF);
+    const ink = PdfColor.fromInt(0xFF182D3E);
+    const muted = PdfColor.fromInt(0xFF466171);
+    const headerFill = PdfColor.fromInt(0xFFEDF4F3);
+    const alternateFill = PdfColor.fromInt(0xFFF7FAFA);
+
+    // The PDF table lays out cells from left to right. Reverse both the
+    // columns and their widths for the Arabic report.
+    List<T> visualOrder<T>(List<T> items) => english ? items : items.reversed.toList();
+    final widths = visualOrder<pw.TableColumnWidth>([
+      const pw.FixedColumnWidth(144),
+      for (final _ in days) const pw.FlexColumnWidth(),
+      const pw.FixedColumnWidth(52),
+    ]);
+
+    pw.Widget cell(String value, {
+      bool name = false,
+      bool heading = false,
+      PdfColor color = ink,
+    }) => pw.Container(
+      constraints: pw.BoxConstraints(minHeight: heading ? headerHeight : rowHeight),
+      alignment: name ? (english ? pw.Alignment.centerLeft : pw.Alignment.centerRight) : pw.Alignment.center,
+      padding: pw.EdgeInsets.symmetric(horizontal: name ? 6 : 2, vertical: 4),
+      child: pw.Text(value, textAlign: name ? (english ? pw.TextAlign.left : pw.TextAlign.right) : pw.TextAlign.center,
+        style: pw.TextStyle(font: name && !heading ? regular : bold, fontSize: 9, color: color)),
+    );
+
+    pw.Widget dayHeading(int day) => pw.Container(
+      height: headerHeight,
+      alignment: pw.Alignment.center,
+      child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
+        pw.Text(_weekday(DateTime(calendarMonth.year, calendarMonth.month, day), !english),
+          style: pw.TextStyle(font: bold, fontSize: wholeMonth ? 7 : 8.5, color: ink)),
+        pw.SizedBox(height: weekdayDateGap),
+        pw.Text('${day.toString().padLeft(2, '0')}/${calendarMonth.month.toString().padLeft(2, '0')}',
+          textDirection: pw.TextDirection.ltr,
+          style: pw.TextStyle(font: regular, fontSize: 8, color: muted)),
+      ]),
+    );
+
+    final rows = [
+      pw.TableRow(
+        repeat: true,
+        decoration: const pw.BoxDecoration(color: headerFill),
+        children: visualOrder([
+          cell(english ? 'Worker / Supervisor' : 'العامل / المشرف', name: true, heading: true),
+          for (final day in days) dayHeading(day),
+          cell(english ? 'Present days' : 'أيام الحضور', heading: true),
+        ]),
+      ),
+      for (final (index, id) in matrix.ids.indexed)
+        pw.TableRow(
+          decoration: pw.BoxDecoration(color: index.isOdd ? alternateFill : PdfColors.white),
+          children: visualOrder([
+            cell(matrix.labels[id] ?? id, name: true),
+            for (final day in days)
+              cell(_pdfMark(matrix.statuses['$id|$day'], english),
+                color: _pdfColor(matrix.statuses['$id|$day'])),
+            cell('${days.where((day) {
+              final status = matrix.statuses['$id|$day'];
+              return status == 'present' || status == 'حضور';
+            }).length}'),
+          ]),
+        ),
     ];
-    final rows = <pw.TableRow>[pw.TableRow(children: headers), for (final id in matrix.ids) pw.TableRow(children: [
-      pw.Container(width: 90, padding: const pw.EdgeInsets.all(3), child: pw.Text(matrix.labels[id]!, style: pw.TextStyle(font: regular, fontSize: 6))),
-      for (var d = (periodMode == 'second' ? 16 : 1); d <= (periodMode == 'first' ? 15 : daysInMonth); d++) pw.Container(width: 22, padding: const pw.EdgeInsets.all(2), alignment: pw.Alignment.center, child: pw.Text(_pdfMark(matrix.statuses['$id|$d'], english), style: pw.TextStyle(font: bold, fontSize: 6, color: _pdfColor(matrix.statuses['$id|$d'])))),
-    ])];
     final municipalities = roster.map((row) => '${row['municipalityName'] ?? row['municipality'] ?? ''}'.trim())
         .where((value) => value.isNotEmpty).toSet();
     final councils = roster.map((row) => '${row['councilName'] ?? ''}'.trim())
@@ -287,21 +355,28 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
     final projectName = prefs.getString('report_project_name') ?? '';
     final issuedAt = DateTime.now();
     final doc = pw.Document();
-    doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a3.landscape, margin: const pw.EdgeInsets.all(22), textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, theme: pw.ThemeData.withFont(base: regular, bold: bold), header: (_) => officialReportHeader(
+    doc.addPage(pw.MultiPage(pageFormat: pageFormat, margin: const pw.EdgeInsets.all(margin), textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, theme: pw.ThemeData.withFont(base: regular, bold: bold), header: (_) => officialReportHeader(
       regular: regular, bold: bold, title: english
-          ? (periodMode == 'month' ? 'Monthly Attendance Calendar' : 'Semi-Monthly Attendance Calendar')
-          : (periodMode == 'month' ? 'التقرير الشهري التقويمي للحضور' : 'تقرير الحضور والغياب لنصف شهر'),
+          ? (wholeMonth ? 'Monthly Attendance Calendar' : 'Semi-Monthly Attendance Calendar')
+          : (wholeMonth ? 'التقرير الشهري للحضور والانصراف' : 'تقرير الحضور والغياب لنصف شهر'),
       issuedAt: issuedAt, english: english,
       municipality: municipalityName, council: councilName,
         municipalityLogo: municipalityLogo, councilLogo: councilLogo, unicefLogo: unicefLogo,
       details: [
         if (projectName.isNotEmpty) '${english ? 'Cycle' : 'الدورة'}: $projectName',
-        '${_monthLabel(!english)} • ${periodMode == 'second' ? 16 : 1}–${periodMode == 'first' ? 15 : daysInMonth}',
+        '$reportMonth • $firstDay–$lastDay',
       ],
-    ), footer: (context) => officialReportFooter(context, font: regular, english: english),
+    ),
+    footer: (context) => officialReportFooter(context, font: regular, english: english,
+      note: english
+          ? 'P: Present  •  A: Absent  •  E: Excused  •  U: Unexcused  •  !: Conflict  •  —: No entry'
+          : 'ح: حضور  •  غ: غياب  •  ع: غياب بعذر  •  د: غياب دون عذر  •  !: تعارض  •  —: لا يوجد تسجيل'),
     build: (_) => [
-      pw.Directionality(textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, child: pw.Table(border: pw.TableBorder.all(color: PdfColors.grey400, width: .35), columnWidths: {0: const pw.FixedColumnWidth(90), for (var d=1; d<= (periodMode == 'first' ? 15 : daysInMonth - (periodMode == 'second' ? 15 : 0)); d++) d: const pw.FixedColumnWidth(22)}, children: rows)),
-      pw.SizedBox(height: 8), pw.Text(english ? 'Present: ✓   Absent: ×   Excused: E   Unexcused: U   No entry: —' : 'حضور: ✓   غياب: ×   بعذر: م   دون عذر: غ   لا يوجد تسجيل: —', style: pw.TextStyle(font: regular, fontSize: 7)),
+      pw.Table(
+        border: pw.TableBorder.all(color: grid, width: .45),
+        columnWidths: {for (var i = 0; i < widths.length; i++) i: widths[i]},
+        children: rows,
+      ),
     ]));
     return Uint8List.fromList(await doc.save());
   }
@@ -327,7 +402,14 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
     const en = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
     return (arabic ? ar : en)[date.weekday - 1];
   }
-  String _pdfMark(String? s, bool english) { if (s == 'conflict') return '!'; if (s == 'present' || s == 'حضور') return '✓'; if (s == 'absent' || s == 'غياب') return '×'; if (s == 'excused_absence') return english ? 'E' : 'م'; if (s == 'unexcused_absence') return english ? 'U' : 'غ'; return '—'; }
+  String _pdfMark(String? status, bool english) => switch (status) {
+    'present' || 'حضور' => english ? 'P' : 'ح',
+    'absent' || 'غياب' => english ? 'A' : 'غ',
+    'excused_absence' => english ? 'E' : 'ع',
+    'unexcused_absence' => english ? 'U' : 'د',
+    'conflict' => '!',
+    _ => '—',
+  };
   PdfColor _pdfColor(String? s) { if (s == 'present' || s == 'حضور') return PdfColors.green700; if (s == 'absent' || s == 'غياب' || s == 'excused_absence' || s == 'unexcused_absence') return PdfColors.red700; return PdfColors.grey600; }
 
   Widget _legend(String text, Color color) => Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)), const SizedBox(width: 4), Text(text, style: const TextStyle(fontSize: 11))]);
