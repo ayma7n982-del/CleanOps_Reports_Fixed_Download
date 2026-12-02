@@ -1,3 +1,4 @@
+import '../../core/services/official_report_header.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -270,29 +271,23 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
       if (mission(s)) return cell('م', bg: PdfColors.purple50, color: PdfColors.purple700, strong: true);
       return cell('—', color: PdfColors.grey500);
     }
+    final issuedAt = DateTime.now();
     final doc = pw.Document();
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a3.landscape, margin: const pw.EdgeInsets.all(26),
       textDirection: pw.TextDirection.rtl,
       theme: pw.ThemeData.withFont(base: regular, bold: bold),
       header: (_) => pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Column(children: [
-        pw.Container(padding: const pw.EdgeInsets.all(8), decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: PdfColors.teal100), borderRadius: pw.BorderRadius.circular(8)),
-          child: pw.Row(children: [
-            for (final pair in [(municipalityLogo, municipalityLabel), (councilLogo, councilLabel), (unicefLogo, 'اليونيسف (UNICEF)')])
-              pw.Expanded(child: pw.Row(children: [
-                if (pair.$1 != null) pw.Container(width: 43, height: 43, margin: const pw.EdgeInsets.only(left: 7), child: pw.Image(pair.$1!, fit: pw.BoxFit.contain)),
-                pw.Expanded(child: label(pair.$2, size: 8, strong: true)),
-              ])),
-          ])),
-        pw.SizedBox(height: 8),
-        label('تقرير حضور وغياب المجموعة', size: 16, strong: true),
-        pw.SizedBox(height: 6),
-        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          label('الدورة: $cycleLabel   •   البلدية: $municipalityLabel   •   المجموعة: $group', size: 9),
-          label('الفترة: ${DateFormat('yyyy-MM-dd').format(start)} - ${DateFormat('yyyy-MM-dd').format(days.last)}', size: 9),
-        ]),
-        pw.SizedBox(height: 8),
+        officialReportHeader(
+          regular: regular, bold: bold, title: 'تقرير حضور وغياب المجموعة',
+          issuedAt: issuedAt,
+          municipality: municipalityLabel, council: councilLabel,
+        municipalityLogo: municipalityLogo, councilLogo: councilLogo, unicefLogo: unicefLogo,
+          details: [
+            'الدورة: $cycleLabel', 'المجموعة: $group',
+            'الفترة: ${DateFormat('dd/MM/yyyy').format(start)} – ${DateFormat('dd/MM/yyyy').format(days.last)}',
+          ],
+        ),
         pw.Row(children: [metric('عدد الأفراد', '${persons.length}', PdfColors.teal700), metric('نسبة الحضور', '$rate%', PdfColors.green700),
           metric('إجمالي الغياب', '$absence', PdfColors.red700), metric('إجازة / مهمة', '${leaveCount + missionCount}', PdfColors.orange800)]),
         pw.SizedBox(height: 10),

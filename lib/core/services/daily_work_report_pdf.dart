@@ -1,3 +1,4 @@
+import 'official_report_header.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -88,37 +89,13 @@ class DailyWorkReportPdf {
         textDirection: pw.TextDirection.rtl,
         style: pw.TextStyle(font: strong ? bold : regular, fontSize: size,
             color: color));
-    pw.Widget brand(pw.ImageProvider? image, String label) => pw.Expanded(child: pw.Row(children: [
-      if (image != null) pw.Container(width: 32, height: 32,
-          margin: const pw.EdgeInsets.only(left: 7),
-          child: pw.Image(image, fit: pw.BoxFit.contain)),
-      pw.Expanded(child: text(label, size: 8.5, strong: true)),
-    ]));
-    pw.Widget header(pw.Context context) => pw.Directionality(textDirection: pw.TextDirection.rtl,
-        child: pw.Column(children: [
-          pw.Container(padding: const pw.EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-              decoration: pw.BoxDecoration(color: PdfColors.teal50,
-                  borderRadius: pw.BorderRadius.circular(8)),
-              child: pw.Row(children: [
-                brand(municipalityLogo, municipality),
-                brand(councilLogo, council),
-                brand(unicefLogo, 'اليونيسف UNICEF'),
-              ])),
-          pw.SizedBox(height: 8),
-          pw.Container(padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: pw.BoxDecoration(color: PdfColors.teal800,
-                  borderRadius: pw.BorderRadius.circular(8)),
-              child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-                text('تقرير الأعمال اليومي', size: 17, strong: true, color: PdfColors.white),
-                pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  text(_weekday(workDate), size: 9,
-                      strong: true, color: PdfColors.white),
-                  text(DateFormat('yyyy-MM-dd').format(workDate), size: 10,
-                      strong: true, color: PdfColors.white),
-                ]),
-              ])),
-          pw.SizedBox(height: 7),
-        ]));
+    final issuedAt = DateTime.now();
+    pw.Widget header(pw.Context context) => officialReportHeader(
+      regular: regular, bold: bold, title: 'تقرير الأعمال اليومي', issuedAt: issuedAt,
+      municipality: municipality, council: council,
+        municipalityLogo: municipalityLogo, councilLogo: councilLogo, unicefLogo: unicefLogo,
+      details: ['${_weekday(workDate)} ${DateFormat('dd/MM/yyyy').format(workDate)}'],
+    );
     pw.Widget footer(pw.Context context) => pw.Directionality(textDirection: pw.TextDirection.rtl,
         child: pw.Column(children: [
           pw.Divider(color: PdfColors.teal100),

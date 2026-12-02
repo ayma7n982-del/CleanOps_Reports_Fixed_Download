@@ -1,3 +1,4 @@
+import '../../core/services/official_report_header.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -284,34 +285,13 @@ class _AllMunicipalitiesAttendanceReportScreenState
           txt(weekdays[day.weekday - 1], strong: true, size: 6.1, color: PdfColors.white),
           pw.SizedBox(height: 2), txt('${day.day}/${day.month}', strong: true, size: 7.4, color: PdfColors.white),
         ]));
-    pw.Widget header(String title) => pw.Directionality(textDirection: pw.TextDirection.rtl,
-        child: pw.Column(children: [
-          pw.Container(padding: const pw.EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-              decoration: pw.BoxDecoration(color: PdfColors.teal50,
-                  borderRadius: pw.BorderRadius.circular(9)), child: pw.Row(children: [
-                pw.Expanded(child: txt('البلديات', strong: true, size: 9)),
-                pw.Expanded(child: pw.Row(children: [
-                  if (councilLogo != null) pw.Container(width: 35, height: 35,
-                      margin: const pw.EdgeInsets.only(left: 7), child: pw.Image(councilLogo)),
-                  pw.Expanded(child: txt(council, strong: true, size: 9)),
-                ])),
-                pw.Expanded(child: pw.Row(children: [
-                  if (unicefLogo != null) pw.Container(width: 35, height: 35,
-                      margin: const pw.EdgeInsets.only(left: 7), child: pw.Image(unicefLogo)),
-                  pw.Expanded(child: txt('اليونيسف UNICEF', strong: true, size: 9)),
-                ])),
-              ])),
-          pw.SizedBox(height: 8),
-          pw.Container(padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: pw.BoxDecoration(color: PdfColors.teal800,
-                  borderRadius: pw.BorderRadius.circular(8)),
-              child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-                txt(title, strong: true, size: 16, color: PdfColors.white),
-                txt('الدورة: $cycle   |   ${_day(start)} - ${_day(days.last)}',
-                    size: 9, color: PdfColors.white),
-              ])),
-          pw.SizedBox(height: 11),
-        ]));
+    final issuedAt = DateTime.now();
+    pw.Widget header(String title) => officialReportHeader(
+      regular: regular, bold: bold, title: title, issuedAt: issuedAt,
+      municipality: 'البلديات', council: council,
+        municipalityLogo: null, councilLogo: councilLogo, unicefLogo: unicefLogo,
+      details: ['الدورة: $cycle', 'الفترة: ${_day(start)} – ${_day(days.last)}'],
+    );
     pw.Widget footer(pw.Context context) => pw.Directionality(textDirection: pw.TextDirection.rtl,
         child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
           txt('الأعداد يومية للأفراد، المشرفون ضمن الحالات • ح/غ = حضور/غياب • — = لا يوجد تسجيل', size: 8),

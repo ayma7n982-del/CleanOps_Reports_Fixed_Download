@@ -1,3 +1,4 @@
+import 'official_report_header.dart';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart' as f;
@@ -81,7 +82,7 @@ Future<Uint8List> buildDecisionPdf({required DecisionAnalytics data,
   final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Regular.ttf'));
   final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'));
   final doc = pw.Document(title: 'لوحة الإجراءات والقرارات الذكية',
-    author: coordinator, creator: 'CleanOps 4.9.5');
+    author: coordinator);
   final attendance = await _ringImage(data.attendanceRate,
     portions: data.workers == 0 ? [] : [data.present / data.workers,
       data.absent / data.workers, (data.workers - data.present - data.absent) / data.workers],
@@ -310,11 +311,14 @@ Future<Uint8List> buildDecisionPdf({required DecisionAnalytics data,
   }
   if (filtered.isEmpty) content.add(note('لا توجد قرارات محفوظة لهذا القسم.'));
   }
+  final issuedAt = DateTime.now();
   doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a4, maxPages: 500,
     margin: const pw.EdgeInsets.all(28), textDirection: pw.TextDirection.rtl,
     theme: pw.ThemeData.withFont(base: regular, bold: bold),
-    header: (_) => pw.Padding(padding: const pw.EdgeInsets.only(bottom: 8),
-      child: text('CleanOps 4.9.5 | مركز القرار • $coordinator', size: 8, color: _teal)),
+    header: (_) => officialReportHeader(
+      regular: regular, bold: bold, title: 'تقرير الإجراءات والقرارات',
+      issuedAt: issuedAt,
+    ),
     footer: (c) => pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
       children: [text('قراءة تحليلية للسجلات المتاحة • $quality', size: 7),
         text('${c.pageNumber} / ${c.pagesCount}', size: 8)]),
