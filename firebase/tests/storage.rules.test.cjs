@@ -67,3 +67,22 @@ test('attachment must belong to an existing message', async () => {
   await assertFails(uploadBytes(ref(storage('head-a'),
     'message_attachments/absent/photo-1.jpg'),jpeg,{contentType:'image/jpeg'}));
 });
+
+const photo = 'photos/head-a/operation-1/attachment.jpg';
+
+test('photo owner can create and retry their own upload', async () => {
+  await assertSucceeds(uploadBytes(ref(storage('head-a'),photo),jpeg,{contentType:'image/jpeg'}));
+  await assertSucceeds(uploadBytes(ref(storage('head-a'),photo),jpeg,{contentType:'image/jpeg'}));
+});
+
+test('another signed-in account cannot create or overwrite the owner photo', async () => {
+  await assertFails(uploadBytes(ref(storage('worker-b'),photo),jpeg,{contentType:'image/jpeg'}));
+  await assertSucceeds(uploadBytes(ref(storage('head-a'),photo),jpeg,{contentType:'image/jpeg'}));
+  await assertFails(uploadBytes(ref(storage('worker-b'),photo),jpeg,{contentType:'image/jpeg'}));
+  await assertFails(uploadBytes(ref(storage('head-a'),'photos/unknown/operation-1/attachment.jpg'),jpeg,{contentType:'image/jpeg'}));
+});
+
+test('photo MIME and size limits remain enforced', async () => {
+  await assertFails(uploadBytes(ref(storage('head-a'),photo),jpeg,{contentType:'text/plain'}));
+  await assertFails(uploadBytes(ref(storage('head-a'),photo),new Uint8Array(2 * 1024 * 1024 + 1),{contentType:'image/jpeg'}));
+});
