@@ -1,4 +1,5 @@
 import 'trip_lifecycle.dart';
+
 import 'dart:convert';
 
 import 'worker_roster.dart';
@@ -8,7 +9,7 @@ import 'worker_roster.dart';
 class WorkReportSummary {
   final String groupId, shift;
   final DateTime day;
-  final List<Map<String, dynamic>> attendanceRecords, tripRecords;
+  final List<Map<String, dynamic>> attendanceRecords, tripRecords, photoRecords;
   final List<String> issues;
   final int present, absent, specialLeave, sickLeave, otherAbsence;
   final int completedTrips, activeTrips, cancelledTrips, missingWorkers;
@@ -21,6 +22,7 @@ class WorkReportSummary {
     required this.day,
     required this.attendanceRecords,
     required this.tripRecords,
+    required this.photoRecords,
     required this.issues,
     required this.present,
     required this.absent,
@@ -88,6 +90,31 @@ class WorkReportSummary {
       ..sort(),
     'tripIds': tripRecords.map((r) => text(r['id'])).toList()..sort(),
     'tripDateBasis': 'startedAt_or_createdAt',
+    'photos': photoRecords,
+    // Saved detail rows allow export without fetching mutable attendance records.
+    'attendanceRows': [
+      for (final row in attendanceRecords)
+        {
+          for (final key in [
+            'id',
+            'workerId',
+            'workerName',
+            'name',
+            'status',
+            'leaveType',
+            'checkIn',
+            'checkOut',
+            'checkInAt',
+            'checkOutAt',
+            'checkInTime',
+            'checkOutTime',
+            'attendanceTime',
+            'departureTime',
+            'notes',
+          ])
+            if (row[key] != null) key: row[key],
+        },
+    ],
   };
 
   static WorkReportSummary build({
@@ -288,6 +315,28 @@ class WorkReportSummary {
       day: day,
       attendanceRecords: attendance,
       tripRecords: trips,
+      photoRecords: [
+        for (final row in byId.values)
+          if (row['_entity'] == 'trip_photo' &&
+              row['isDeleted'] != true &&
+              text(row['attachmentUrl']).isNotEmpty &&
+              trips.any(
+                (trip) =>
+                    text(trip['id']) == text(row['parentTripId']) &&
+                    TripLifecycle.isCompleted(trip['status']) &&
+                    text(row['userId']) == text(trip['supervisorId']),
+              ))
+            {
+              for (final key in [
+                'id',
+                'attachmentUrl',
+                'createdAt',
+                'parentTripId',
+                'locationName',
+              ])
+                if (row[key] != null) key: row[key],
+            },
+      ].take(8).toList(),
       issues: issues,
       present: present,
       absent: absent,

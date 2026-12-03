@@ -1,3 +1,4 @@
+import 'report_format.dart';
 import 'report_service.dart';
 import 'report_ratios.dart';
 
@@ -127,13 +128,13 @@ class ReportContent {
     return [
       [t('المؤشر', 'Metric'), t('القيمة', 'Value')],
       [t('معرّف التقرير', 'Report ID'), s.reportId],
-      [t('نوع التقرير', 'Report type'), s.reportType ?? 'all'],
+      [t('نوع التقرير', 'Report type'), ReportFormat.type(s.reportType, english: english)],
       [t('الفترة', 'Period'), s.periodLabel],
       [t('الفلاتر', 'Filters'), s.filterLabel(english: english)],
       [t('البلدية', 'Municipality'), s.selectedMunicipality ?? s.municipalityNames.join(' • ')],
       [t('المجموعة', 'Group'), s.selectedGroup ?? t('كل المجموعات المتاحة', 'All permitted groups')],
       [t('الدورة', 'Cycle'), s.selectedCycle ?? t('كل الدورات', 'All cycles')],
-      [t('تاريخ الإصدار', 'Generated at'), s.generatedAt.toIso8601String()],
+      [t('تاريخ الإصدار', 'Generated at'), ReportFormat.dateTime(s.generatedAt)],
       if (s.reviewer != null) [t('المعتمد', 'Approved by'), s.reviewer!],
       if (s.approvalTime != null) [t('تاريخ الاعتماد','Approved at'),s.approvalTime!],
       if (s.legacyCounts != null) [t('الأرشيف', 'Archive'), t('ملخص النسخة القديمة المحفوظة', 'Stored legacy summary')]
@@ -142,7 +143,7 @@ class ReportContent {
         : t('لم يُكتشف اقتطاع ضمن البيانات المتاحة.', 'No truncation detected in available data.')],
       for (final metric in metrics(s)) [metric.label(english), metric.value],
       for (final ratio in ratios(s)) ...[
-        [ratio.label(english), ratio.display(english)],
+        [ratio.label(english), '${ratio.display(english)}${s.sourceMayBeIncomplete ? (english ? ' (partial)' : ' (جزئي)') : ''}'],
         [t('أساس الحساب', 'Calculation basis'), ratio.basis(english)],
       ],
       for (final section in breakdowns(s, english: english)) ...[

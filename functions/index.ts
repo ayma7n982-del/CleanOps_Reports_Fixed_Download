@@ -1,3 +1,4 @@
+import { reportDay, officialNumber, freezeWorkReport } from './report_identity';
 import { deleteManagedAccount } from './managed_user_deletion';
 import { aggregateCorrection, reviewFields, validReportArchive, validOwnerReportUpdate } from './report_edit_policy';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
@@ -402,6 +403,23 @@ export const saveOperationalReport = onCall({ region: 'us-central1', timeoutSeco
       ...(operation === 'create' ? { createdAt: report.createdAt ?? now, createdBy: uid } : {}),
       ...(operation === 'update' && report.status ? { statusChangedAt: now, statusChangedBy: uid, statusChangedByRole: actorRole } : {}),
     };
+    // Server-owned identity: neither creation nor a review payload can forge it.
+    for (const key of ['officialReportNumber', 'officialSequence', 'approvedReportSnapshot']) {
+      delete normalized[key];
+      if (existing?.[key] !== undefined) normalized[key] = existing[key];
+    }
+    if (operation === 'update' && changes.status === 'approved') {
+      if (!existing?.officialReportNumber) {
+        const day = reportDay(new Date());
+        const counterRef = db.collection('report_sequences').doc(day);
+        const counter = await tx.get(counterRef);
+        const identity = officialNumber(day, counter.data()?.lastSequence);
+        normalized.officialReportNumber = identity.number;
+        normalized.officialSequence = identity.sequence;
+        tx.set(counterRef, {lastSequence: identity.sequence});
+      }
+      if (sourceEntity === 'work_report') normalized.approvedReportSnapshot = freezeWorkReport(normalized);
+    }
     tx.set(reportRef, normalized);
     tx.create(db.collection('audit').doc(), {
       actorId: uid,
@@ -417,7 +435,7 @@ export const saveOperationalReport = onCall({ region: 'us-central1', timeoutSeco
     });
     const result = { ok: true, id: reportId, status: normalized.status ?? 'draft', reportKind: sourceEntity,
       revision: revision + 1, updatedBy: uid, updatedAt: now,
-      ...Object.fromEntries(['approvedBy', 'approvedByName', 'approvedAt', 'returnedAt', 'returnReason', 'closedBy', 'closedAt',
+      ...Object.fromEntries(['officialReportNumber', 'officialSequence', 'approvedReportSnapshot', 'approvedBy', 'approvedByName', 'approvedAt', 'returnedAt', 'returnReason', 'closedBy', 'closedAt',
         'submittedAt', 'submittedBy', 'createdBy', 'statusChangedAt', 'statusChangedBy', 'statusChangedByRole']
         .filter(key => normalized[key] != null).map(key => [key, normalized[key]])) };
     if (receiptRef) tx.create(receiptRef, { actorId: uid, result });

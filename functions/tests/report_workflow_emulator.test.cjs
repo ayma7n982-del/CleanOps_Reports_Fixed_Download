@@ -49,6 +49,10 @@ test('the stored report survives return, correction, concurrent reviews, replay 
   assert.equal(final.archiveV1,correction.archiveV1);
   assert.equal(final.returnReason,'راجع النقلات');
   assert.equal(final.approvedBy,'council');
+  assert.match(final.officialReportNumber, /^\d{8}-\d{6,}$/);
+  assert.equal(Number.isSafeInteger(final.officialSequence), true);
+  const counter = await db.collection('report_sequences').doc(final.officialReportNumber.slice(0,8)).get();
+  assert.equal(counter.data().lastSequence, final.officialSequence);
   const audit = await db.collection('audit').where('targetId','==',id).get();
   assert.equal(audit.size,5);
   await db.terminate();

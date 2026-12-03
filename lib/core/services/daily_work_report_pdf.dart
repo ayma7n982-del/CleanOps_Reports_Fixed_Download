@@ -1,273 +1,579 @@
-import 'official_report_footer.dart';
-import 'official_report_header.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'report_branding_store.dart';
-import 'report_ratios.dart';
 
-import 'work_report_summary.dart';
+import 'daily_report_data.dart';
 import 'daily_work_report_photo.dart';
+import 'official_report_footer.dart';
+import 'official_report_header.dart';
+import 'report_branding_store.dart';
+import 'report_format.dart';
+import 'report_ratios.dart';
+import 'work_report_summary.dart';
 
-/// Prints one saved daily group report. Every value comes from that report.
+/// Official exports use saved values. Drafts are visibly marked on every page.
 class DailyWorkReportPdf {
   const DailyWorkReportPdf._();
-
-  static String _value(Map<String, dynamic> row, String key) =>
-      '${row[key] ?? ''}'.trim();
-
-  static DateTime? _date(dynamic raw) {
-    if (raw is Timestamp) return raw.toDate();
-    if (raw is DateTime) return raw;
-    return DateTime.tryParse('${raw ?? ''}');
-  }
-
-  static String _status(String raw) => switch (raw) {
-    'submitted' => 'مرسل للمراجعة',
-    'approved' => 'معتمد من المجلس',
-    'closed' => 'مغلق',
-    'needs_edits' => 'بحاجة إلى تعديل',
-    _ => 'مسودة',
-  };
-
-  static String _weekday(DateTime date) => const [
-    'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد',
-  ][date.weekday - 1];
-
-  static Future<Uint8List> build(Map<String, dynamic> report,
-      {DailyWorkReportPhoto? fieldPhoto}) async {
-    if (!WorkReportSummary.isWorkReport(report) || report['isDeleted'] == true) {
+  static Future<Uint8List> build(
+    Map<String, dynamic> report, {
+    DailyWorkReportPhoto? fieldPhoto,
+    List<DailyWorkReportPhoto> fieldPhotos = const [],
+    int failedPhotos = 0,
+    bool photosUnavailable = false,
+    bool draft = false,
+  }) async {
+    final saved = DailyReportData.saved(report);
+    if (!WorkReportSummary.isWorkReport(saved) || saved['isDeleted'] == true) {
       throw StateError('هذا السجل ليس تقرير عمل يوميًا صالحًا للطباعة.');
     }
-    final workDate = _date(report['workDate'] ?? report['createdAt']);
-    if (workDate == null) throw StateError('تاريخ العمل غير مسجل.');
-    final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Regular.ttf'));
-    final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'));
+    if (!draft && !DailyReportData.approved(saved))
+      throw StateError(
+        'التصدير الرسمي متاح بعد الاعتماد. استخدم معاينة مسودة.',
+      );
+    return _build(
+      saved,
+      [saved],
+      [...fieldPhotos, if (fieldPhoto != null) fieldPhoto].take(8).toList(),
+      draft: draft,
+      failedPhotos: failedPhotos,
+      photosUnavailable: photosUnavailable,
+    );
+  }
+
+  static Future<Uint8List> buildMunicipality({
+    required List<Map<String, dynamic>> reports,
+    required String municipality,
+    required DateTime day,
+    required bool draft,
+    List<DailyWorkReportPhoto> fieldPhotos = const [],
+    int failedPhotos = 0,
+    bool photosUnavailable = false,
+    int? missingGroups,
+    String reportNumber = '',
+  }) async {
+    final rows = DailyReportData.municipalityReports(
+      reports,
+      municipality: municipality,
+      day: day,
+      draft: draft,
+    );
+    if (rows.isEmpty)
+      throw StateError('لا توجد تقارير مؤهلة لهذا اليوم والبلدية.');
+    final approved = rows.where(DailyReportData.approved).toList();
+    final basis = draft ? rows : approved;
+    final summary = <String, dynamic>{
+      'municipalityName': municipality,
+      'workDate': day,
+      'councilName': rows.first['councilName'],
+      'status': draft ? 'draft' : 'approved',
+      'officialReportNumber': reportNumber,
+      for (final key in DailyReportData.countKeys)
+        key: DailyReportData.total(basis, key),
+      'sourceSnapshot': {
+        'serverConfirmed': basis.every(
+          (r) => DailyReportData.snapshot(r)['serverConfirmed'] == true,
+        ),
+        'needsReview': basis.any((r) => !DailyReportData.complete(r)),
+        'activeTrips': DailyReportData.total(
+          basis,
+          'activeTrips',
+          source: true,
+        ),
+        'cancelledTrips': DailyReportData.total(
+          basis,
+          'cancelledTrips',
+          source: true,
+        ),
+      },
+    };
+    return _build(
+      summary,
+      rows,
+      fieldPhotos.take(12).toList(),
+      draft: draft,
+      municipalityReport: true,
+      missingGroups: missingGroups,
+      failedPhotos: failedPhotos,
+      photosUnavailable: photosUnavailable,
+    );
+  }
+
+  static Future<Uint8List> _build(
+    Map<String, dynamic> report,
+    List<Map<String, dynamic>> rows,
+    List<DailyWorkReportPhoto> photos, {
+    required bool draft,
+    bool municipalityReport = false,
+    int failedPhotos = 0,
+    bool photosUnavailable = false,
+    int? missingGroups,
+  }) async {
+    await ReportFormat.initialize();
+    final day = DailyReportData.date(report['workDate']);
+    if (day == null) throw StateError('تاريخ العمل غير مسجل.');
+    final regular = pw.Font.ttf(
+      await rootBundle.load('assets/fonts/NotoSansArabic-Regular.ttf'),
+    );
+    final bold = pw.Font.ttf(
+      await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'),
+    );
     final prefs = await ReportBrandingStore.read(
-      municipality: _value(report, 'municipalityName'), council: _value(report, 'councilName'),
-      project: _value(report, 'cycleName'), allowLocalMunicipality: false);
+      municipality: '${report['municipalityName'] ?? ''}',
+      council: '${report['councilName'] ?? ''}',
+      allowLocalMunicipality: false,
+    );
     pw.ImageProvider? logo(String key) {
       try {
         final raw = prefs.getString(key);
-        return raw == null || raw.isEmpty ? null : pw.MemoryImage(base64Decode(raw));
-      } catch (_) { return null; }
+        return raw == null ? null : pw.MemoryImage(base64Decode(raw));
+      } catch (_) {
+        return null;
+      }
     }
-    final municipalityLogo = logo('report_municipality_logo_base64');
-    final councilLogo = logo('report_council_logo_base64');
-    final unicefLogo = logo('report_unicef_logo_base64');
-    final municipality = _value(report, 'municipalityName').isNotEmpty
-        ? _value(report, 'municipalityName')
-        : prefs.getString('report_municipality_name') ?? 'البلدية غير محددة';
-    final council = _value(report, 'councilName').isNotEmpty
-        ? _value(report, 'councilName')
-        : prefs.getString('report_council_name') ?? 'المجلس غير محدد';
-    final cycle = _value(report, 'cycleName').isNotEmpty
-        ? _value(report, 'cycleName')
-        : prefs.getString('report_project_name') ?? 'الدورة غير محددة';
-    final snapshot = report['sourceSnapshot'] is Map
-        ? Map<String, dynamic>.from(report['sourceSnapshot'] as Map)
-        : <String, dynamic>{};
-    final sourceConfirmed = report['countsMode'] == 'operational_sources_v1' &&
-        snapshot['serverConfirmed'] == true && snapshot['needsReview'] != true;
-    final status = _value(report, 'status');
-    final provisional = status == 'draft' || status == 'needs_edits' || !sourceConfirmed;
-    String number(String key) => report[key] is num ? '${(report[key] as num).toInt()}' : '—';
-    int? count(dynamic value) => value is num && value >= 0 ? value.toInt() : null;
-    final leaveValues = [report['specialLeave'], report['sickLeave'], report['otherAbsence']];
-    final leaves = !leaveValues.every((v) => v is num) ? '—' :
-        '${leaveValues.whereType<num>().fold<int>(0, (n, v) => n + v.toInt())}';
-    String content(String key) => _value(report, key).isEmpty ? 'لم يرد وصف.' : _value(report, key);
-    final workOverview = content('completedWork');
-    final featuredWork = workOverview.length > 125
-        ? '${workOverview.substring(0, 125)}…' : workOverview;
-    pw.Widget text(String value, {double size = 9, bool strong = false,
-        PdfColor color = PdfColors.blueGrey900}) => pw.Text(value,
-        textDirection: pw.TextDirection.rtl,
-        style: pw.TextStyle(font: strong ? bold : regular, fontSize: size,
-            color: color));
-    final issuedAt = DateTime.now();
-    pw.Widget header(pw.Context context) => officialReportHeader(
-      regular: regular, bold: bold, title: 'تقرير الأعمال اليومي', issuedAt: issuedAt,
-      municipality: municipality, council: council,
-        municipalityLogo: municipalityLogo, councilLogo: councilLogo, unicefLogo: unicefLogo,
-      details: ['${_weekday(workDate)} ${DateFormat('dd/MM/yyyy').format(workDate)}'],
+
+    String value(String key) => '${report[key] ?? ''}'.trim();
+    final municipality = value('municipalityName');
+    final council = value('councilName').isNotEmpty
+        ? value('councilName')
+        : prefs.getString('report_council_name') ?? '';
+    final source = DailyReportData.snapshot(report);
+    final warnings = <String>{...DailyReportData.issues(report)};
+    if (municipalityReport) {
+      warnings.removeWhere((v) => v.startsWith('حالة التقرير:'));
+      if (rows.any((r) => !DailyReportData.approved(r)))
+        warnings.add(
+          'تتضمن المعاينة تقارير مرسلة غير معتمدة، وتظهر منفصلة في الملخص',
+        );
+      if (missingGroups == null)
+        warnings.add('عدد المجموعات التي لم ترسل غير متاح من قائمة مكتملة');
+    }
+    final validPhotos = <DailyWorkReportPhoto>[];
+    for (final photo in photos) {
+      final bytes = await compressReportPhoto(photo.bytes);
+      if (bytes == null) {
+        failedPhotos++;
+      } else {
+        validPhotos.add(DailyWorkReportPhoto(bytes, photo.caption));
+      }
+    }
+    pw.Widget text(
+      String v, {
+      double size = 9,
+      bool strong = false,
+      PdfColor color = const PdfColor.fromInt(0xFF182D3E),
+    }) => pw.Text(
+      v,
+      textAlign: pw.TextAlign.right,
+      textDirection: pw.TextDirection.rtl,
+      overflow: pw.TextOverflow.span,
+      style: pw.TextStyle(
+        font: strong ? bold : regular,
+        fontSize: size,
+        color: color,
+        lineSpacing: 3,
+      ),
     );
-    pw.Widget footer(pw.Context context) => officialReportFooter(context,
-      font: regular, note: 'المصدر: تقرير المجموعة المحفوظ وسجلات الحضور والنقلات المرتبطة به');
-    pw.Widget metadata(String label, String value) => pw.Expanded(child: pw.Container(
-        padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        margin: const pw.EdgeInsets.only(left: 6),
-        decoration: pw.BoxDecoration(color: PdfColors.grey100,
-            borderRadius: pw.BorderRadius.circular(6)),
-        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          text(label, size: 7.5, color: PdfColors.blueGrey600),
+    pw.Widget title(String v) => pw.Container(
+      width: double.infinity,
+      margin: const pw.EdgeInsets.only(top: 12, bottom: 7),
+      padding: const pw.EdgeInsets.all(7),
+      color: PdfColors.teal50,
+      child: text(v, strong: true, size: 11, color: PdfColors.teal800),
+    );
+    List<pw.Widget> section(String heading, List<(String, String)> fields) {
+      final populated = fields.where((f) => f.$2.trim().isNotEmpty).toList();
+      if (populated.isEmpty) return [];
+      return [
+        pw.NewPage(freeSpace: 85),
+        title(heading),
+        for (final field in populated) ...[
+          pw.NewPage(freeSpace: 50),
+          text(field.$1, strong: true, color: PdfColors.teal800),
           pw.SizedBox(height: 3),
-          text(value.isEmpty ? 'غير محدد' : value, size: 10, strong: true),
-        ])));
-    pw.Widget metric(String label, String value, PdfColor accent) => pw.Expanded(child: pw.Container(
-        padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-        margin: const pw.EdgeInsets.only(left: 6),
-        decoration: pw.BoxDecoration(color: PdfColors.teal50,
-            borderRadius: pw.BorderRadius.circular(7)),
-        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          text(label, size: 8, color: PdfColors.blueGrey700),
-          pw.SizedBox(height: 4), text(value, size: 18, strong: true, color: accent),
-        ])));
-    pw.Widget distribution(String label, List<int?> values,
-        List<String> names, List<PdfColor> colors) {
-      final complete = values.every((v) => v != null);
-      final total = complete ? values.fold<int>(0, (sum, v) => sum + v!) : 0;
-      return pw.Expanded(child: pw.Container(
-        margin: const pw.EdgeInsets.only(left: 7),
-        padding: const pw.EdgeInsets.all(9),
-        decoration: pw.BoxDecoration(color: PdfColors.grey100,
-            borderRadius: pw.BorderRadius.circular(7)),
-        child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          text(label, size: 8.5, strong: true),
-          pw.SizedBox(height: 6),
-          if (total > 0) pw.Row(children: [
-            for (var i = 0; i < values.length; i++)
-              if (values[i]! > 0) pw.Expanded(flex: values[i]!,
-                child: pw.Container(height: 11, color: colors[i])),
-          ]) else pw.Container(height: 11, alignment: pw.Alignment.center,
-              color: PdfColors.grey300,
-              child: text(complete ? 'جميع القيم صفر' : 'الأعداد غير مكتملة', size: 6.5)),
-          pw.SizedBox(height: 6),
-          pw.Wrap(spacing: 8, runSpacing: 3, children: [
-            for (var i = 0; i < values.length; i++)
-              pw.Row(mainAxisSize: pw.MainAxisSize.min, children: [
-                pw.Container(width: 5, height: 5, color: colors[i]),
-                pw.SizedBox(width: 3),
-                text('${names[i]} ${values[i] ?? '—'} • ${RatioMath.display(complete ? RatioMath.percent(values[i], total) : null)}', size: 7),
-              ]),
-          ]),
-        ])));
+          text(field.$2),
+          pw.SizedBox(height: 8),
+        ],
+      ];
     }
-    pw.Widget sectionTitle(String index, String label) => pw.Container(
-        margin: const pw.EdgeInsets.only(top: 13, bottom: 6),
-        padding: const pw.EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-        decoration: pw.BoxDecoration(color: PdfColors.teal50,
-            borderRadius: pw.BorderRadius.circular(5)),
-        child: pw.Row(children: [
-          text(index, size: 9, strong: true, color: PdfColors.teal800),
-          pw.SizedBox(width: 8), text(label, size: 10, strong: true),
-        ]));
-    List<pw.Widget> paragraph(String label, String key) => [
-          text(label, size: 8, strong: true, color: PdfColors.teal800),
-          pw.SizedBox(height: 3),
-          text(content(key), size: 9),
-          pw.SizedBox(height: 9),
-        ];
-    final doc = pw.Document();
-    doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.fromLTRB(30, 26, 30, 30),
-        textDirection: pw.TextDirection.rtl,
-        theme: pw.ThemeData.withFont(base: regular, bold: bold),
-        header: header, footer: footer,
-        build: (_) => [
-          pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Row(children: [
-            metadata('المجموعة', _value(report, 'groupName')),
-            metadata('الوردية', _value(report, 'shift')),
-            metadata('الدورة', cycle),
-          ])),
-          pw.SizedBox(height: 7),
-          pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Row(children: [
-            metadata('مُعد التقرير', _value(report, 'reporterName')),
-            metadata('البلدية', municipality),
-            metadata('الحالة', _status(status)),
-          ])),
-          pw.SizedBox(height: 9),
-          pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Row(
-              crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Expanded(flex: 3, child: pw.Container(height: 116,
-                padding: const pw.EdgeInsets.all(11),
-                decoration: pw.BoxDecoration(color: PdfColors.teal50,
-                    borderRadius: pw.BorderRadius.circular(7)),
-                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-                  text('لمحة تنفيذية', size: 11, strong: true, color: PdfColors.teal800),
-                  text(featuredWork, size: 8),
-                  text('النقلات المكتملة: ${number('trips')}', size: 9,
-                      strong: true, color: PdfColors.teal800),
-                ]))),
-            pw.SizedBox(width: 8),
-            pw.Expanded(flex: 2, child: pw.Column(children: [
-              pw.Container(height: 96,
-                  decoration: pw.BoxDecoration(color: PdfColors.grey200,
-                      borderRadius: pw.BorderRadius.circular(7)),
-                  child: fieldPhoto == null
-                      ? pw.Center(child: text('لا توجد صورة ميدانية موثقة',
-                          size: 8, color: PdfColors.blueGrey600))
-                      : pw.Image(pw.MemoryImage(fieldPhoto.bytes), fit: pw.BoxFit.cover)),
-              pw.SizedBox(height: 3),
-              text(fieldPhoto?.caption ?? 'صورة من نقلات المجموعة عند توفرها',
-                  size: 6.5, color: PdfColors.blueGrey600),
-            ])),
-          ])),
-          pw.SizedBox(height: 9),
-          pw.Container(padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: pw.BoxDecoration(color: provisional ? PdfColors.orange50 : PdfColors.green50,
-                  borderRadius: pw.BorderRadius.circular(6)),
-              child: text(provisional
-                  ? 'الأعداد أو حالة الاعتماد تحتاج مراجعة. هذا التقرير ليس اعتمادًا نهائيًا.'
-                  : 'الأعداد مؤكدة من سجلات المصدر وقت الإرسال؛ حالة التقرير: ${_status(status)}.',
-                  size: 8, color: provisional ? PdfColors.orange800 : PdfColors.green700)),
-          pw.SizedBox(height: 11),
-          pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Row(children: [
-            metric('الحضور', number('attendance'), PdfColors.green700),
-            metric('الغياب', number('absence'), PdfColors.red700),
-            metric('النقلات المكتملة', number('trips'), PdfColors.teal800),
-            metric('الإجازات وأسباب أخرى', leaves, PdfColors.orange800),
-          ])),
-          pw.SizedBox(height: 8),
-          pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Row(children: [
-            distribution('توزيع حضور المجموعة', [
-              count(report['attendance']),
-              count(report['absence']),
-              leaves == '—' ? null : int.tryParse(leaves),
-            ], ['حضور', 'غياب', 'إجازات وأسباب أخرى'],
-                [PdfColors.green700, PdfColors.red700, PdfColors.orange700]),
-            distribution('حالة النقلات', [
-              count(report['trips']),
-              count(snapshot['activeTrips']),
-              count(snapshot['cancelledTrips']),
-            ], ['مكتملة', 'جارية', 'ملغاة'],
-                [PdfColors.teal800, PdfColors.blue700, PdfColors.grey600]),
-          ])),
-          pw.SizedBox(height: 8),
-          pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Row(children: [
-            for (final stage in ['تسجيل الحضور', 'توثيق الأعمال', 'حركة النقلات', 'مراجعة التقرير'])
-              pw.Expanded(child: pw.Container(
-                margin: const pw.EdgeInsets.only(left: 5),
-                padding: const pw.EdgeInsets.symmetric(vertical: 5),
-                decoration: pw.BoxDecoration(color: PdfColors.teal50,
-                    borderRadius: pw.BorderRadius.circular(5)),
-                child: pw.Center(child: text(stage, size: 7, strong: true,
-                    color: PdfColors.teal800)),
-              )),
-          ])),
-          pw.SizedBox(height: 3),
-          text('تسلسل توثيق التقرير؛ لا يدل على اكتمال أي مرحلة غير مسجلة.',
-              size: 6.5, color: PdfColors.blueGrey600),
-          pw.SizedBox(height: 5),
-          text('إجازة خاصة: ${number('specialLeave')}    •    إجازة مرضية: ${number('sickLeave')}    •    أسباب أخرى: ${number('otherAbsence')}    •    نقلات جارية: ${snapshot['activeTrips'] is num ? snapshot['activeTrips'] : '—'}', size: 8),
-          sectionTitle('01', 'العمل المنفذ'),
-          ...paragraph('المهام المنفذة / المخطط لها', 'workTasks'),
-          ...paragraph('الأعمال المكتملة', 'completedWork'),
-          sectionTitle('02', 'المواقع والوضع التشغيلي'),
-          ...paragraph('مواقع العمل', 'workLocations'),
-          ...paragraph('حالة الحاويات', 'containerStatus'),
-          ...paragraph('حالة المكب', 'landfillStatus'),
-          sectionTitle('03', 'العوائق والمقترحات'),
-          ...paragraph('المشكلات أو العوائق', 'problems'),
-          ...paragraph('المقترحات', 'suggestions'),
-          officialReportSignatures(font: bold, roles: attendanceSignatureRoles),
-        ]));
-    return Uint8List.fromList(await doc.save());
+
+    String combined(String key) => rows
+        .map((r) => '${r[key] ?? ''}'.trim())
+        .where((v) => v.isNotEmpty)
+        .join('\n\n');
+    pw.Widget cell(String v, {bool heading = false}) => pw.Padding(
+      padding: const pw.EdgeInsets.all(5),
+      child: text(v, size: 8, strong: heading),
+    );
+    pw.Widget table(List<String> headings, List<List<String>> values) =>
+        pw.Table(
+          defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+          border: pw.TableBorder.all(color: PdfColors.teal100, width: .5),
+          children: [
+            pw.TableRow(
+              repeat: true,
+              decoration: const pw.BoxDecoration(color: PdfColors.teal50),
+              children: headings.reversed
+                  .map((v) => cell(v, heading: true))
+                  .toList(),
+            ),
+            for (final row in values)
+              pw.TableRow(children: row.reversed.map((v) => cell(v)).toList()),
+          ],
+        );
+    pw.Widget metric(String name, num? n) => pw.Expanded(
+      child: pw.Container(
+        padding: const pw.EdgeInsets.all(9),
+        margin: const pw.EdgeInsets.only(left: 5),
+        color: PdfColors.teal50,
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            text(name, size: 8),
+            text(
+              ReportFormat.number(n),
+              size: 19,
+              strong: true,
+              color: PdfColors.teal800,
+            ),
+          ],
+        ),
+      ),
+    );
+    final leaveCounts = [
+      'specialLeave',
+      'sickLeave',
+      'otherAbsence',
+    ].map((k) => DailyReportData.count(report[k])).toList();
+    final leaves = leaveCounts.any((n) => n == null)
+        ? null
+        : leaveCounts.fold<int>(0, (n, v) => n + v!);
+    pw.Widget distribution(
+      String heading,
+      List<int?> values,
+      List<String> labels,
+      String basis,
+    ) {
+      final known =
+          values.every((v) => v != null) &&
+          (municipalityReport
+              ? rows.every(DailyReportData.complete)
+              : DailyReportData.complete(report));
+      final total = known ? values.fold<int>(0, (sum, v) => sum + v!) : 0;
+      return pw.Container(
+        margin: const pw.EdgeInsets.only(top: 7),
+        padding: const pw.EdgeInsets.all(8),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: PdfColors.teal100),
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            text(heading, strong: true),
+            pw.SizedBox(height: 4),
+            if (total > 0)
+              pw.Row(
+                children: [
+                  for (var i = 0; i < values.length; i++)
+                    if (values[i]! > 0)
+                      pw.Expanded(
+                        flex: values[i]!,
+                        child: pw.Container(
+                          height: 9,
+                          color: [
+                            PdfColors.teal700,
+                            PdfColors.grey500,
+                            PdfColors.orange400,
+                          ][i],
+                        ),
+                      ),
+                ],
+              ),
+            pw.SizedBox(height: 4),
+            text(
+              [
+                for (var i = 0; i < values.length; i++)
+                  '${labels[i]}: ${ReportFormat.number(values[i])} (${RatioMath.display(known ? RatioMath.percent(values[i], total) : null)})',
+              ].join('    '),
+              size: 8,
+            ),
+            text(basis, size: 7),
+          ],
+        ),
+      );
+    }
+
+    String time(dynamic raw) {
+      final at = DailyReportData.date(raw);
+      if (at != null) return ReportFormat.time(at);
+      return RegExp(r'^\d{2}:\d{2}$').hasMatch('$raw') ? '$raw' : '—';
+    }
+
+    const statuses = {
+      'present': 'حاضر',
+      'absent': 'غائب',
+      'sick_leave': 'إجازة مرضية',
+      'permission': 'إجازة خاصة',
+      'special_leave': 'إجازة خاصة',
+      'leave': 'إجازة',
+      'excused_absence': 'غياب بعذر',
+      'unexcused_absence': 'غياب دون عذر',
+      'external_task': 'مهمة خارجية',
+    };
+    final attendance = source['attendanceRows'];
+    final issuedAt =
+        DailyReportData.date(report['approvedAt']) ??
+        DailyReportData.date(report['submittedAt']) ??
+        DateTime.now();
+    final number = value('officialReportNumber');
+    Future<Uint8List> render(List<DailyWorkReportPhoto> prepared) async {
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          maxPages: 500,
+          pageTheme: pw.PageTheme(
+            pageFormat: PdfPageFormat.a4,
+            margin: const pw.EdgeInsets.fromLTRB(30, 26, 30, 30),
+            textDirection: pw.TextDirection.rtl,
+            theme: pw.ThemeData.withFont(base: regular, bold: bold),
+            buildForeground: draft
+                ? (_) => pw.Center(
+                    child: pw.Transform.rotate(
+                      angle: -.5,
+                      child: pw.Opacity(
+                        opacity: .16,
+                        child: text(
+                          'مسودة — غير معتمد',
+                          size: 42,
+                          strong: true,
+                          color: PdfColors.teal800,
+                        ),
+                      ),
+                    ),
+                  )
+                : null,
+          ),
+          header: (_) => officialReportHeader(
+            regular: regular,
+            bold: bold,
+            title: municipalityReport
+                ? 'تقرير الأعمال اليومي للبلدية'
+                : 'تقرير الأعمال اليومي للمجموعة',
+            issuedAt: issuedAt,
+            municipality: municipality,
+            council: council,
+            municipalityLogo: logo('report_municipality_logo_base64'),
+            councilLogo: logo('report_council_logo_base64'),
+            unicefLogo: logo('report_unicef_logo_base64'),
+            details: [
+              '${ReportFormat.weekday(day)} ${ReportFormat.date(day)}',
+              if (number.isNotEmpty && !draft) 'رقم التقرير: $number',
+            ],
+          ),
+          footer: (context) => officialReportFooter(
+            context,
+            font: regular,
+            note: '${draft ? 'مسودة — غير معتمد • ' : ''}التوقيت: Asia/Hebron',
+          ),
+          build: (_) => [
+            if (!municipalityReport) ...[
+              table(
+                ['المجموعة', 'الوردية', 'الدورة'],
+                [
+                  [
+                    value('groupName'),
+                    value('shift'),
+                    value('cycleName'),
+                  ].map((v) => v.isEmpty ? 'غير مسجل' : v).toList(),
+                ],
+              ),
+              pw.SizedBox(height: 6),
+              table(
+                ['معد التقرير', 'البلدية', 'الحالة'],
+                [
+                  [
+                    value('reporterName'),
+                    municipality,
+                    DailyReportData.approved(report) ? 'معتمد' : 'غير معتمد',
+                  ].map((v) => v.isEmpty ? 'غير مسجل' : v).toList(),
+                ],
+              ),
+            ] else ...[
+              text(
+                'المجموعات المشاركة: ${rows.map((r) => r['groupId']).toSet().length}',
+                strong: true,
+              ),
+              text('مجموعات لم ترسل تقريرها: ${missingGroups ?? '—'}'),
+            ],
+            pw.SizedBox(height: 9),
+            pw.Row(
+              children: [
+                metric('الحضور', DailyReportData.count(report['attendance'])),
+                metric('الغياب', DailyReportData.count(report['absence'])),
+                metric('الإجازات وأسباب أخرى', leaves),
+                metric(
+                  'النقلات المكتملة',
+                  DailyReportData.count(report['trips']),
+                ),
+              ],
+            ),
+            for (final warning in warnings) ...[
+              pw.SizedBox(height: 5),
+              text(warning, size: 8, color: PdfColors.orange800),
+            ],
+            distribution(
+              'توزيع الحضور المسجل',
+              [
+                DailyReportData.count(report['attendance']),
+                DailyReportData.count(report['absence']),
+                leaves,
+              ],
+              ['حضور', 'غياب', 'إجازات وأسباب أخرى'],
+              'المقام: الحضور + الغياب + الإجازات والأسباب الأخرى؛ فئات منفصلة. الأيام غير المسجلة خارج المقام.',
+            ),
+            distribution(
+              'حالة النقلات',
+              [
+                DailyReportData.count(report['trips']),
+                DailyReportData.count(source['activeTrips']),
+                DailyReportData.count(source['cancelledTrips']),
+              ],
+              ['مكتملة', 'جارية', 'ملغاة'],
+              'المقام: النقلات المكتملة والجارية والملغاة المحفوظة.',
+            ),
+            if (municipalityReport) ...[
+              pw.NewPage(freeSpace: 100),
+              title('ملخص المجموعات'),
+              table(
+                ['المجموعة / الوردية', 'الحضور', 'الغياب', 'النقلات', 'الحالة'],
+                [
+                  for (final r in rows)
+                    [
+                      '${r['groupName'] ?? 'غير مسجل'} / ${r['shift']}',
+                      ReportFormat.number(
+                        DailyReportData.count(r['attendance']),
+                      ),
+                      ReportFormat.number(DailyReportData.count(r['absence'])),
+                      ReportFormat.number(DailyReportData.count(r['trips'])),
+                      DailyReportData.approved(r) ? 'معتمد' : 'مرسل غير معتمد',
+                    ],
+                ],
+              ),
+            ] else if (attendance is List && attendance.isNotEmpty) ...[
+              pw.NewPage(freeSpace: 100),
+              title('كشف الحضور'),
+              table(
+                ['اسم العامل', 'الحالة', 'الحضور', 'الانصراف', 'ملاحظة'],
+                [
+                  for (final row in attendance.whereType<Map>())
+                    [
+                      '${row['workerName'] ?? row['name'] ?? 'غير مسجل'}',
+                      statuses['${row['status']}'] ?? 'غير مسجل',
+                      time(row['checkInAt'] ?? row['checkInTime']),
+                      time(row['checkOutAt'] ?? row['checkOutTime']),
+                      '${row['notes'] ?? '—'}',
+                    ],
+                ],
+              ),
+            ] else if (!municipalityReport) ...[
+              pw.SizedBox(height: 7),
+              text('كشف الحضور التفصيلي غير محفوظ في هذا التقرير.', size: 8),
+            ],
+            ...section('01 العمل المنفذ', [
+              ('المهام المنفذة / المخطط لها', combined('workTasks')),
+              ('الأعمال المكتملة', combined('completedWork')),
+            ]),
+            ...section('02 المواقع والوضع التشغيلي', [
+              ('مواقع العمل', combined('workLocations')),
+              ('حالة الحاويات', combined('containerStatus')),
+              ('حالة المكب', combined('landfillStatus')),
+            ]),
+            ...section('03 العوائق والمقترحات', [
+              ('العوائق', combined('problems')),
+              ('المقترحات', combined('suggestions')),
+            ]),
+            pw.NewPage(freeSpace: 80),
+            title('04 الصور الميدانية'),
+            if (prepared.isEmpty) text('لا توجد صور موثقة'),
+            for (var offset = 0; offset < prepared.length; offset += 2) ...[
+              pw.NewPage(freeSpace: 220),
+              pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  for (final photo in prepared.skip(offset).take(2))
+                    pw.Expanded(
+                      child: pw.Padding(
+                        padding: const pw.EdgeInsets.all(5),
+                        child: pw.Column(
+                          children: [
+                            pw.ClipRect(
+                              child: pw.SizedBox(
+                                width: 240,
+                                height: 145,
+                                child: pw.Image(
+                                  pw.MemoryImage(photo.bytes),
+                                  width: 240,
+                                  height: 145,
+                                  fit: pw.BoxFit.cover,
+                                ),
+                              ),
+                            ),
+                            pw.SizedBox(height: 5),
+                            text(photo.caption, size: 7),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (offset + 1 == prepared.length)
+                    pw.Expanded(child: pw.SizedBox()),
+                ],
+              ),
+            ],
+            if (failedPhotos > 0) text('تعذر تحميل $failedPhotos صور', size: 8),
+            if (photosUnavailable)
+              text(
+                'تعذر التحقق من اكتمال المرفقات المحفوظة؛ قد تكون الصور جزئية.',
+                size: 8,
+              ),
+            pw.NewPage(freeSpace: 95),
+            officialReportSignatures(
+              font: bold,
+              roles: municipalityReport
+                  ? attendanceSignatureRoles.skip(1).toList()
+                  : attendanceSignatureRoles,
+              names: municipalityReport
+                  ? const []
+                  : [value('reporterName'), '', value('approvedByName')],
+            ),
+          ],
+        ),
+      );
+      return Uint8List.fromList(await doc.save());
+    }
+
+    var prepared = validPhotos;
+    var bytes = await render(prepared);
+    for (final quality in [75, 70]) {
+      if (bytes.length <= 10 * 1024 * 1024) break;
+      final smaller = <DailyWorkReportPhoto>[];
+      for (final photo in prepared) {
+        final compressed = await compressReportPhoto(
+          photo.bytes,
+          quality: quality,
+        );
+        smaller.add(
+          DailyWorkReportPhoto(compressed ?? photo.bytes, photo.caption),
+        );
+      }
+      prepared = smaller;
+      bytes = await render(prepared);
+    }
+    if (bytes.length > 10 * 1024 * 1024)
+      throw StateError(
+        'حجم التقرير يتجاوز 10MB بعد ضغط الصور. قلل المرفقات ثم أعد المحاولة.',
+      );
+    return bytes;
   }
 }

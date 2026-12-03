@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:solid_waste_operations/core/services/report_format.dart';
+import 'package:archive/archive.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'dart:convert';
 import 'package:excel/excel.dart';
@@ -15,7 +17,7 @@ import 'package:solid_waste_operations/core/services/local_store.dart';
 import 'package:solid_waste_operations/core/services/report_service.dart';
 
 void main() {
-  setUpAll(() async => initializeDateFormatting('ar'));
+  setUpAll(() async { await initializeDateFormatting('ar'); await ReportFormat.initialize(); });
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('operational PDF export builds a real PDF document from a fixed snapshot',
@@ -92,16 +94,27 @@ void main() {
           final english = language == 'en';
           final rows = ReportContent.rows(selected, english: english);
           final workbook = Excel.decodeBytes(reports.buildOperationalExcelBytes(selected, languageCode: language));
-          final sheetRows = workbook.tables['Report']!.rows;
+          final sheet = workbook.tables['Report']!;
+          expect(sheet.isRTL,!english);
+          final sheetRows = sheet.rows;
           expect(sheetRows.length, rows.length);
           for (var index = 0; index < rows.length; index++) {
-            expect(sheetRows[index].map((cell) => cell?.value.toString() ?? '').toList(), rows[index]);
+            final actual = sheetRows[index].map((cell) => cell?.value.toString() ?? '').toList();
+            if (rows[index][0] == (english ? 'Generated at' : 'تاريخ الإصدار')) {
+              expect(sheetRows[index][1]!.value,isA<DateTimeCellValue>());
+            } else { expect(actual, rows[index]); }
           }
           final csv = utf8.decode(reports.buildOperationalCsvBytes(selected, languageCode: language));
+          expect(reports.buildOperationalCsvBytes(selected).take(3),[0xEF,0xBB,0xBF]);
+          expect(csv, contains(ReportFormat.type(type,english:english)));
+          expect(csv, contains('28/10/2026 11:30'));
+          final zipped = ZipDecoder().decodeBytes(reports.buildOperationalExcelBytes(selected,languageCode:language));
+          final sheetXml = utf8.decode(zipped.files.firstWhere((file)=>file.name=='xl/worksheets/sheet1.xml').content as List<int>);
+          expect(sheetXml,contains('state="frozen"'));
           expect(csv, contains('MAIN'));
           expect(csv, contains('+25.0%'));
           for (final ratio in ReportContent.ratios(selected)) {
-            expect(rows.any((row) => row[0] == ratio.label(english) && row[1] == ratio.display(english)), isTrue);
+            expect(rows.any((row) => row[0] == ratio.label(english) && row[1].startsWith(ratio.display(english))), isTrue);
           }
           if (type == 'containers') expect(csv, contains('container-1'));
           if (type == 'trips') expect(csv, contains('trip-1'));
