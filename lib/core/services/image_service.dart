@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:io';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -45,8 +46,10 @@ class ImageService {
     final localPath = await pickCompressLocal(targetKb: targetKb, context: null);
     if (localPath == null) return null;
     if (Firebase.apps.isEmpty) return localPath;
+    final uploaderUid = FirebaseAuth.instance.currentUser?.uid;
+    if (uploaderUid == null || uploaderUid.isEmpty) return localPath;
     try {
-      final ref = storage.ref('photos/$userId/$operationId/${DateTime.now().millisecondsSinceEpoch}.jpg');
+      final ref = storage.ref('photos/$uploaderUid/$operationId/${DateTime.now().millisecondsSinceEpoch}.jpg');
       await ref.putFile(File(localPath), SettableMetadata(contentType: 'image/jpeg', customMetadata: {'targetKb': '$targetKb'}));
       final url = await ref.getDownloadURL();
       try {
