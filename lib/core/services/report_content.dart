@@ -136,7 +136,7 @@ class ReportContent {
       [t('الدورة', 'Cycle'), s.selectedCycle ?? t('كل الدورات', 'All cycles')],
       [t('تاريخ الإصدار', 'Generated at'), ReportFormat.dateTime(s.generatedAt)],
       if (s.reviewer != null) [t('المعتمد', 'Approved by'), s.reviewer!],
-      if (s.approvalTime != null) [t('تاريخ الاعتماد','Approved at'),s.approvalTime!],
+      if (s.approvalTime != null) [t('تاريخ الاعتماد','Approved at'),ReportFormat.savedDateTime(s.approvalTime)],
       if (s.legacyCounts != null) [t('الأرشيف', 'Archive'), t('ملخص النسخة القديمة المحفوظة', 'Stored legacy summary')]
       else [t('اكتمال المصدر', 'Source completeness'), s.sourceMayBeIncomplete
         ? t('قد تكون البيانات جزئية؛ راجع المصدر قبل الاعتماد.', 'Data may be partial; verify the source before approval.')

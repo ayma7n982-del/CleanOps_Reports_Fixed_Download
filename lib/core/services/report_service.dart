@@ -734,9 +734,10 @@ class ReportService {
     for (var index = 0; index < rows.length; index++) {
       final row = rows[index];
       CellValue value = TextCellValue(row[1]);
-      if (row[0] == (en ? 'Generated at' : 'تاريخ الإصدار')) {
+      if (row[0] == (en ? 'Generated at' : 'تاريخ الإصدار') ||
+          row[0] == (en ? 'Approved at' : 'تاريخ الاعتماد') && DateTime.tryParse(s.approvalTime ?? '') != null) {
         value = DateTimeCellValue.fromDateTime(
-          ReportFormat.localInstant(s.generatedAt),
+          ReportFormat.localInstant(row[0] == (en ? 'Generated at' : 'تاريخ الإصدار') ? s.generatedAt : DateTime.parse(s.approvalTime!)),
         );
       } else if (metricNames.contains(row[0]) ||
           index > 9 && RegExp(r'^\d+$').hasMatch(row[1])) {

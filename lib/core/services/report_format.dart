@@ -34,6 +34,11 @@ class ReportFormat {
     return '${date(local)} ${_two(local.hour)}:${_two(local.minute)}';
   }
 
+  static String savedDateTime(String? value) {
+    final at = DateTime.tryParse(value ?? '');
+    return at == null ? '—' : dateTime(at);
+  }
+
   static String time(DateTime value) {
     final local = localInstant(value);
     return '${_two(local.hour)}:${_two(local.minute)}';

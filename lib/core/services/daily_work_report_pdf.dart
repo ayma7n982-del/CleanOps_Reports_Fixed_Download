@@ -205,6 +205,7 @@ class DailyWorkReportPdf {
     String combined(String key) => rows
         .map((r) => '${r[key] ?? ''}'.trim())
         .where((v) => v.isNotEmpty)
+        .toSet()
         .join('\n\n');
     pw.Widget cell(String v, {bool heading = false}) => pw.Padding(
       padding: const pw.EdgeInsets.all(5),
@@ -510,7 +511,7 @@ class DailyWorkReportPdf {
               ('العوائق', combined('problems')),
               ('المقترحات', combined('suggestions')),
             ]),
-            pw.NewPage(freeSpace: 80),
+            pw.NewPage(freeSpace: prepared.isEmpty ? 100 : 300),
             title('04 الصور الميدانية'),
             if (prepared.isEmpty) text('لا توجد صور موثقة'),
             for (var offset = 0; offset < prepared.length; offset += 2) ...[
@@ -561,7 +562,16 @@ class DailyWorkReportPdf {
                   : attendanceSignatureRoles,
               names: municipalityReport
                   ? const []
-                  : [value('reporterName'), '', value('approvedByName')],
+                  : [
+                      value('reporterName'),
+                      '',
+                      [
+                        value('approvedByName'),
+                        if (DailyReportData.date(report['approvedAt'])
+                            case final at?)
+                          ReportFormat.dateTime(at),
+                      ].where((v) => v.isNotEmpty).join(' • '),
+                    ],
             ),
           ],
         ),

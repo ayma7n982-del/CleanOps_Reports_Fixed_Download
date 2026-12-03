@@ -1,3 +1,4 @@
+import 'report_format.dart';
 import 'official_report_footer.dart';
 import 'official_report_header.dart';
 import 'package:pdf/pdf.dart';
@@ -122,7 +123,7 @@ class ReportPdfTemplate {
         roles: [t('معدّ التقرير', 'Prepared by'), t('المراجع', 'Reviewed by'),
           t('المعتمد', 'Approved by')],
         names: [snapshot.preparer ?? user?.name ?? '', '',
-          [snapshot.reviewer, snapshot.approvalTime]
+          [snapshot.reviewer, if (snapshot.approvalTime != null) ReportFormat.savedDateTime(snapshot.approvalTime)]
             .whereType<String>().where((value) => value.isNotEmpty).join(' • ')],
       ),
     ];

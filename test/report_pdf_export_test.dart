@@ -82,6 +82,8 @@ void main() {
       sourceMayBeIncomplete: partial,
       search: 'MAIN',
       reportId: 'PDF-SMOKE-1',
+      reviewer: 'مراجع الاختبار',
+      approvalTime: '2026-10-28T09:35:00Z',
       periodLabel: '2026-10-01 → 2026-10-28',
       generatedAt: DateTime.utc(2026, 10, 28, 9, 30),
     );
@@ -100,7 +102,7 @@ void main() {
           expect(sheetRows.length, rows.length);
           for (var index = 0; index < rows.length; index++) {
             final actual = sheetRows[index].map((cell) => cell?.value.toString() ?? '').toList();
-            if (rows[index][0] == (english ? 'Generated at' : 'تاريخ الإصدار')) {
+            if (rows[index][0] == (english ? 'Generated at' : 'تاريخ الإصدار') || rows[index][0] == (english ? 'Approved at' : 'تاريخ الاعتماد')) {
               expect(sheetRows[index][1]!.value,isA<DateTimeCellValue>());
             } else { expect(actual, rows[index]); }
           }
@@ -108,6 +110,7 @@ void main() {
           expect(reports.buildOperationalCsvBytes(selected).take(3),[0xEF,0xBB,0xBF]);
           expect(csv, contains(ReportFormat.type(type,english:english)));
           expect(csv, contains('28/10/2026 11:30'));
+          expect(csv, contains('28/10/2026 11:35'));
           final zipped = ZipDecoder().decodeBytes(reports.buildOperationalExcelBytes(selected,languageCode:language));
           final sheetXml = utf8.decode(zipped.files.firstWhere((file)=>file.name=='xl/worksheets/sheet1.xml').content as List<int>);
           expect(sheetXml,contains('state="frozen"'));
