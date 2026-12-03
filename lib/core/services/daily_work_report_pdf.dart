@@ -503,8 +503,7 @@ class DailyWorkReportPdf {
               ('المقترحات', combined('suggestions')),
             ]),
             if(prepared.isNotEmpty) ...[
-              pw.Container(decoration:const pw.BoxDecoration(color:ReportTheme.paper),
-                child:pw.Column(children:[title('04 الصور الميدانية'),photoRow(prepared,0)])),
+              ReportKeepTogether(pw.Column(children:[title('04 الصور الميدانية'),photoRow(prepared,0)])),
               for(var offset=2;offset<prepared.length;offset+=2) photoRow(prepared,offset),
               for(var index=0;index<prepared.length;index++)
                 if(prepared[index].caption.length>ReportTheme.captionInlineLimit)

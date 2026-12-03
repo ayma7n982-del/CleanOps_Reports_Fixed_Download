@@ -51,3 +51,16 @@ class ReportTheme {
       textDirection:english ? pw.TextDirection.ltr : pw.TextDirection.rtl,
       style:pw.TextStyle(font:font,fontSize:caption,color:statusInk(status))));
 }
+
+/// PDF containers inherit the child's spanning behavior. Block it explicitly
+/// after measuring a short title + first-row group against the full page.
+class ReportKeepTogether extends pw.StatelessWidget {
+  final pw.Widget child;
+  ReportKeepTogether(this.child);
+  @override
+  pw.Widget build(pw.Context context) => child;
+  @override
+  bool get canSpan => false;
+  @override
+  bool get hasMoreWidgets => false;
+}
