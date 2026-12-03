@@ -1,3 +1,4 @@
+import 'report_theme.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -162,90 +163,55 @@ class DailyWorkReportPdf {
         validPhotos.add(DailyWorkReportPhoto(bytes, photo.caption));
       }
     }
-    pw.Widget text(
-      String v, {
-      double size = 9,
-      bool strong = false,
-      PdfColor color = const PdfColor.fromInt(0xFF182D3E),
-    }) => pw.Text(
-      v,
-      textAlign: pw.TextAlign.right,
-      textDirection: pw.TextDirection.rtl,
-      overflow: pw.TextOverflow.span,
-      style: pw.TextStyle(
-        font: strong ? bold : regular,
-        fontSize: size,
-        color: color,
-        lineSpacing: 3,
-      ),
-    );
-    pw.Widget title(String v) => pw.Container(
-      width: double.infinity,
-      margin: const pw.EdgeInsets.only(top: 12, bottom: 7),
-      padding: const pw.EdgeInsets.all(7),
-      color: PdfColors.teal50,
-      child: text(v, strong: true, size: 11, color: PdfColors.teal800),
-    );
-    List<pw.Widget> section(String heading, List<(String, String)> fields) {
-      final populated = fields.where((f) => f.$2.trim().isNotEmpty).toList();
-      if (populated.isEmpty) return [];
-      return [
-        pw.NewPage(freeSpace: 85),
-        title(heading),
-        for (final field in populated) ...[
-          pw.NewPage(freeSpace: 50),
-          text(field.$1, strong: true, color: PdfColors.teal800),
-          pw.SizedBox(height: 3),
-          text(field.$2),
-          pw.SizedBox(height: 8),
-        ],
-      ];
+    pw.Widget text(String v,{double size=ReportTheme.body,bool strong=false,
+      PdfColor color=ReportTheme.ink}) => pw.Text(v,textAlign:pw.TextAlign.right,
+      textDirection:pw.TextDirection.rtl,overflow:pw.TextOverflow.span,
+      style:pw.TextStyle(font:strong ? bold : regular,fontSize:size,color:color,lineSpacing:ReportTheme.s4));
+    pw.Widget title(String v) => pw.Container(width:double.infinity,
+      margin:const pw.EdgeInsets.only(top:ReportTheme.s12,bottom:ReportTheme.s8),
+      padding:const pw.EdgeInsets.all(ReportTheme.s8),
+      decoration:pw.BoxDecoration(color:ReportTheme.wash,borderRadius:pw.BorderRadius.circular(ReportTheme.radius)),
+      child:text(v,strong:true,size:ReportTheme.section,color:ReportTheme.primary));
+    List<pw.Widget> section(String heading,List<(String,String)> fields) {
+      final populated=fields.where((f)=>f.$2.trim().isNotEmpty).toList();
+      if(populated.isEmpty) return [];
+      return [pw.NewPage(freeSpace:ReportTheme.sectionReserve),title(heading),
+        for(final field in populated) ...[
+          pw.NewPage(freeSpace:ReportTheme.fieldReserve),text(field.$1,strong:true,size:ReportTheme.subheading,color:ReportTheme.primary),
+          pw.SizedBox(height:ReportTheme.s4),text(field.$2),pw.SizedBox(height:ReportTheme.s8),
+        ]];
     }
-
-    String combined(String key) => rows
-        .map((r) => '${r[key] ?? ''}'.trim())
-        .where((v) => v.isNotEmpty)
-        .toSet()
-        .join('\n\n');
-    pw.Widget cell(String v, {bool heading = false}) => pw.Padding(
-      padding: const pw.EdgeInsets.all(5),
-      child: text(v, size: 8, strong: heading),
-    );
-    pw.Widget table(List<String> headings, List<List<String>> values) =>
-        pw.Table(
-          defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
-          border: pw.TableBorder.all(color: PdfColors.teal100, width: .5),
-          children: [
-            pw.TableRow(
-              repeat: true,
-              decoration: const pw.BoxDecoration(color: PdfColors.teal50),
-              children: headings.reversed
-                  .map((v) => cell(v, heading: true))
-                  .toList(),
-            ),
-            for (final row in values)
-              pw.TableRow(children: row.reversed.map((v) => cell(v)).toList()),
-          ],
-        );
-    pw.Widget metric(String name, num? n) => pw.Expanded(
-      child: pw.Container(
-        padding: const pw.EdgeInsets.all(9),
-        margin: const pw.EdgeInsets.only(left: 5),
-        color: PdfColors.teal50,
-        child: pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            text(name, size: 8),
-            text(
-              ReportFormat.number(n),
-              size: 19,
-              strong: true,
-              color: PdfColors.teal800,
-            ),
-          ],
-        ),
-      ),
-    );
+    String combined(String key)=>rows.map((r)=>'${r[key] ?? ''}'.trim()).where((v)=>v.isNotEmpty).toSet().join('\n\n');
+    pw.Widget cell(String value,{bool heading=false}) {
+      final numeric=RegExp(r'^[0-9][0-9:/ .%+-]*$|^—$').hasMatch(value);
+      return pw.Padding(padding:const pw.EdgeInsets.symmetric(horizontal:ReportTheme.s8,vertical:ReportTheme.s4),
+        child:pw.Text(value,textDirection:numeric ? pw.TextDirection.ltr : pw.TextDirection.rtl,
+          textAlign:numeric ? pw.TextAlign.center : pw.TextAlign.right,
+          style:pw.TextStyle(font:heading ? bold : regular,fontSize:heading ? ReportTheme.subheading : ReportTheme.body,
+            color:heading ? ReportTheme.paper : ReportTheme.ink)));
+    }
+    pw.Widget table(List<String> headings,List<List<String>> values) {
+      final weights=ReportTheme.tableWeights(headings);
+      return pw.Table(defaultVerticalAlignment:pw.TableCellVerticalAlignment.middle,
+        columnWidths:{for(var i=0;i<weights.length;i++) i:pw.FlexColumnWidth(weights[weights.length-1-i])},
+        border:const pw.TableBorder(horizontalInside:pw.BorderSide(color:ReportTheme.rule,width:ReportTheme.stroke),
+          bottom:pw.BorderSide(color:ReportTheme.rule,width:ReportTheme.stroke)),
+        children:[pw.TableRow(repeat:true,decoration:const pw.BoxDecoration(color:ReportTheme.primary),
+          children:headings.reversed.map((v)=>cell(v,heading:true)).toList()),
+          for(var i=0;i<values.length;i++) pw.TableRow(
+            decoration:pw.BoxDecoration(color:i.isEven ? ReportTheme.paper : ReportTheme.wash),
+            children:values[i].reversed.map((v)=>cell(v)).toList()),
+        ]);
+    }
+    pw.Widget metric(String name,num? n)=>pw.Expanded(child:pw.Container(height:ReportTheme.kpiHeight,
+      padding:const pw.EdgeInsets.all(ReportTheme.s8),margin:const pw.EdgeInsets.only(left:ReportTheme.s4),
+      decoration:pw.BoxDecoration(color:ReportTheme.wash,borderRadius:pw.BorderRadius.circular(ReportTheme.radius)),
+      child:pw.Column(mainAxisAlignment:pw.MainAxisAlignment.center,children:[
+        pw.Text(ReportFormat.number(n),textDirection:pw.TextDirection.ltr,
+          style:pw.TextStyle(font:bold,fontSize:ReportTheme.kpi,color:ReportTheme.primary)),
+        pw.SizedBox(height:ReportTheme.s4),
+        pw.Text(name,textAlign:pw.TextAlign.center,style:pw.TextStyle(font:regular,fontSize:ReportTheme.caption,color:ReportTheme.ink)),
+      ])));
     final leaveCounts = [
       'specialLeave',
       'sickLeave',
@@ -267,16 +233,16 @@ class DailyWorkReportPdf {
               : DailyReportData.complete(report));
       final total = known ? values.fold<int>(0, (sum, v) => sum + v!) : 0;
       return pw.Container(
-        margin: const pw.EdgeInsets.only(top: 7),
-        padding: const pw.EdgeInsets.all(8),
+        margin: const pw.EdgeInsets.only(top: ReportTheme.s8),
+        padding: const pw.EdgeInsets.all(ReportTheme.s8),
         decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: PdfColors.teal100),
+          border: pw.Border.all(color: ReportTheme.rule),
         ),
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
             text(heading, strong: true),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: ReportTheme.s4),
             if (total > 0)
               pw.Row(
                 children: [
@@ -285,36 +251,36 @@ class DailyWorkReportPdf {
                       pw.Expanded(
                         flex: values[i]!,
                         child: pw.Container(
-                          height: 9,
+                          height: ReportTheme.s8,
                           color: [
-                            PdfColors.teal700,
-                            PdfColors.grey500,
-                            PdfColors.orange400,
+                            ReportTheme.primary,
+                            ReportTheme.secondary,
+                            ReportTheme.muted,
                           ][i],
                         ),
                       ),
                 ],
               ),
-            pw.SizedBox(height: 4),
+            pw.SizedBox(height: ReportTheme.s4),
             pw.Wrap(
-              spacing: 12,
-              runSpacing: 4,
+              spacing: ReportTheme.s12,
+              runSpacing: ReportTheme.s4,
               children: [
                 for (var i = 0; i < values.length; i++)
                   pw.Row(
                     mainAxisSize: pw.MainAxisSize.min,
                     children: [
-                      text('${labels[i]}: ', size: 8),
+                      text('${labels[i]}: ', size: ReportTheme.caption),
                       pw.Text(
                         '${ReportFormat.number(values[i])} (${RatioMath.display(known ? RatioMath.percent(values[i], total) : null)})',
                         textDirection: pw.TextDirection.ltr,
-                        style: pw.TextStyle(font: regular, fontSize: 8),
+                        style: pw.TextStyle(font: regular, fontSize: ReportTheme.caption),
                       ),
                     ],
                   ),
               ],
             ),
-            text(basis, size: 7),
+            text(basis, size: ReportTheme.caption),
           ],
         ),
       );
@@ -343,6 +309,27 @@ class DailyWorkReportPdf {
         DailyReportData.date(report['submittedAt']) ??
         DateTime.now();
     final number = value('officialReportNumber');
+    final displayWarnings=warnings.where((v)=>!v.startsWith('حالة التقرير:')).toList();
+    const fieldLabels={'workTasks':'المهام','completedWork':'الأعمال المكتملة','workLocations':'مواقع العمل',
+      'containerStatus':'حالة الحاويات','landfillStatus':'حالة المكب','problems':'العوائق','suggestions':'المقترحات'};
+    final missingFields=[for(final entry in fieldLabels.entries) if(combined(entry.key).isEmpty) entry.value];
+    pw.Widget photoRow(List<DailyWorkReportPhoto> prepared,int offset) => pw.Row(
+      crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
+        for(var index=offset;index<offset+2 && index<prepared.length;index++)
+          pw.Expanded(child:pw.Padding(padding:const pw.EdgeInsets.all(ReportTheme.s4),
+            child:pw.Column(children:[
+              pw.Container(decoration:pw.BoxDecoration(border:pw.Border.all(color:ReportTheme.rule,width:ReportTheme.stroke),
+                  borderRadius:pw.BorderRadius.circular(ReportTheme.radius)),
+                child:pw.ClipRRect(horizontalRadius:ReportTheme.radius,verticalRadius:ReportTheme.radius,
+                  child:pw.Image(pw.MemoryImage(prepared[index].bytes),width:ReportTheme.photoWidth,
+                    height:ReportTheme.photoHeight,fit:pw.BoxFit.cover))),
+              pw.SizedBox(height:ReportTheme.s4),
+              text(prepared[index].caption.length>ReportTheme.captionInlineLimit
+                ? 'الصورة ${index+1} — التفاصيل في سجل الصور'
+                : prepared[index].caption.replaceFirst(' • ','\n'),size:ReportTheme.caption),
+            ]))),
+        if(offset+1==prepared.length) pw.Expanded(child:pw.SizedBox()),
+      ]);
     Future<Uint8List> render(List<DailyWorkReportPhoto> prepared) async {
       final doc = pw.Document();
       doc.addPage(
@@ -350,7 +337,7 @@ class DailyWorkReportPdf {
           maxPages: 500,
           pageTheme: pw.PageTheme(
             pageFormat: PdfPageFormat.a4,
-            margin: const pw.EdgeInsets.fromLTRB(30, 26, 30, 30),
+            margin: ReportTheme.pageMargin,
             textDirection: pw.TextDirection.rtl,
             theme: pw.ThemeData.withFont(
               base: regular,
@@ -360,21 +347,24 @@ class DailyWorkReportPdf {
             buildForeground: draft
                 ? (_) => pw.Center(
                     child: pw.Transform.rotate(
-                      angle: -.5,
+                      angle: ReportTheme.watermarkAngle,
                       child: pw.Opacity(
-                        opacity: .16,
+                        opacity: ReportTheme.watermarkOpacity,
                         child: text(
                           'مسودة — غير معتمد',
-                          size: 42,
+                          size: ReportTheme.watermarkSize,
                           strong: true,
-                          color: PdfColors.teal800,
+                          color: ReportTheme.primary,
                         ),
                       ),
                     ),
                   )
                 : null,
           ),
-          header: (_) => officialReportHeader(
+          header: (context) => officialReportHeader(
+            compact:context.pageNumber>1,
+            status:value('status'),
+            notice:displayWarnings.isEmpty ? '' : displayWarnings.length==1 ? displayWarnings.first : 'توجد ${displayWarnings.length} ملاحظات؛ التفاصيل في نهاية التقرير.',
             regular: regular,
             bold: bold,
             title: municipalityReport
@@ -392,7 +382,8 @@ class DailyWorkReportPdf {
           footer: (context) => officialReportFooter(
             context,
             font: regular,
-            note: '${draft ? 'مسودة — غير معتمد • ' : ''}التوقيت: Asia/Hebron',
+            note:draft ? 'مسودة — غير معتمد' : '',
+            showTimeZone:true,reportNumber:draft ? '' : number,
           ),
           build: (_) => [
             if (!municipalityReport) ...[
@@ -406,14 +397,14 @@ class DailyWorkReportPdf {
                   ].map((v) => v.isEmpty ? 'غير مسجل' : v).toList(),
                 ],
               ),
-              pw.SizedBox(height: 6),
+              pw.SizedBox(height: ReportTheme.s8),
               table(
                 ['معد التقرير', 'البلدية', 'الحالة'],
                 [
                   [
                     value('reporterName'),
                     municipality,
-                    DailyReportData.approved(report) ? 'معتمد' : 'غير معتمد',
+                    ReportTheme.statusLabel(value('status')),
                   ].map((v) => v.isEmpty ? 'غير مسجل' : v).toList(),
                 ],
               ),
@@ -424,7 +415,7 @@ class DailyWorkReportPdf {
               ),
               text('مجموعات لم ترسل تقريرها: ${missingGroups ?? '—'}'),
             ],
-            pw.SizedBox(height: 9),
+            pw.SizedBox(height: ReportTheme.s8),
             pw.Row(
               children: [
                 metric('الحضور', DailyReportData.count(report['attendance'])),
@@ -434,12 +425,10 @@ class DailyWorkReportPdf {
                   'النقلات المكتملة',
                   DailyReportData.count(report['trips']),
                 ),
+                metric('الصور المعروضة',photosUnavailable ? null : prepared.length),
+                if(municipalityReport) metric('المجموعات المشاركة',rows.map((r)=>r['groupId']).toSet().length),
               ],
             ),
-            for (final warning in warnings) ...[
-              pw.SizedBox(height: 5),
-              text(warning, size: 8, color: PdfColors.orange800),
-            ],
             distribution(
               'توزيع الحضور المسجل',
               [
@@ -461,7 +450,7 @@ class DailyWorkReportPdf {
               'المقام: النقلات المكتملة والجارية والملغاة المحفوظة.',
             ),
             if (municipalityReport) ...[
-              pw.NewPage(freeSpace: 100),
+              pw.NewPage(freeSpace: ReportTheme.sectionReserve),
               title('ملخص المجموعات'),
               table(
                 ['المجموعة / الوردية', 'الحضور', 'الغياب', 'النقلات', 'الحالة'],
@@ -479,7 +468,7 @@ class DailyWorkReportPdf {
                 ],
               ),
             ] else if (attendance is List && attendance.isNotEmpty) ...[
-              pw.NewPage(freeSpace: 100),
+              pw.NewPage(freeSpace: ReportTheme.sectionReserve),
               title('كشف الحضور'),
               table(
                 ['اسم العامل', 'الحالة', 'الحضور', 'الانصراف', 'ملاحظة'],
@@ -495,8 +484,8 @@ class DailyWorkReportPdf {
                 ],
               ),
             ] else if (!municipalityReport) ...[
-              pw.SizedBox(height: 7),
-              text('كشف الحضور التفصيلي غير محفوظ في هذا التقرير.', size: 8),
+              pw.SizedBox(height: ReportTheme.s8),
+              text('كشف الحضور التفصيلي غير محفوظ في هذا التقرير.', size: ReportTheme.caption),
             ],
             ...section('01 العمل المنفذ', [
               ('المهام المنفذة / المخطط لها', combined('workTasks')),
@@ -511,67 +500,27 @@ class DailyWorkReportPdf {
               ('العوائق', combined('problems')),
               ('المقترحات', combined('suggestions')),
             ]),
-            pw.NewPage(freeSpace: prepared.isEmpty ? 100 : 300),
-            title('04 الصور الميدانية'),
-            if (prepared.isEmpty) text('لا توجد صور موثقة'),
-            for (var offset = 0; offset < prepared.length; offset += 2) ...[
-              pw.NewPage(freeSpace: 220),
-              pw.Row(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  for (final photo in prepared.skip(offset).take(2))
-                    pw.Expanded(
-                      child: pw.Padding(
-                        padding: const pw.EdgeInsets.all(5),
-                        child: pw.Column(
-                          children: [
-                            pw.ClipRect(
-                              child: pw.SizedBox(
-                                width: 240,
-                                height: 145,
-                                child: pw.Image(
-                                  pw.MemoryImage(photo.bytes),
-                                  width: 240,
-                                  height: 145,
-                                  fit: pw.BoxFit.cover,
-                                ),
-                              ),
-                            ),
-                            pw.SizedBox(height: 5),
-                            text(photo.caption, size: 7),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (offset + 1 == prepared.length)
-                    pw.Expanded(child: pw.SizedBox()),
-                ],
-              ),
-            ],
-            if (failedPhotos > 0) text('تعذر تحميل $failedPhotos صور', size: 8),
-            if (photosUnavailable)
-              text(
-                'تعذر التحقق من اكتمال المرفقات المحفوظة؛ قد تكون الصور جزئية.',
-                size: 8,
-              ),
-            pw.NewPage(freeSpace: 95),
-            officialReportSignatures(
-              font: bold,
-              roles: municipalityReport
-                  ? attendanceSignatureRoles.skip(1).toList()
-                  : attendanceSignatureRoles,
-              names: municipalityReport
-                  ? const []
-                  : [
-                      value('reporterName'),
-                      '',
-                      [
-                        value('approvedByName'),
-                        if (DailyReportData.date(report['approvedAt'])
-                            case final at?)
-                          ReportFormat.dateTime(at),
-                      ].where((v) => v.isNotEmpty).join(' • '),
-                    ],
+            if(prepared.isNotEmpty) ...[
+              pw.Container(child:pw.Column(children:[title('04 الصور الميدانية'),photoRow(prepared,0)])),
+              for(var offset=2;offset<prepared.length;offset+=2) photoRow(prepared,offset),
+              for(var index=0;index<prepared.length;index++)
+                if(prepared[index].caption.length>ReportTheme.captionInlineLimit)
+                  ...section('بيانات الصورة ${index+1}',[('التوثيق',prepared[index].caption)]),
+            ] else text('لا توجد صور موثقة',size:ReportTheme.caption),
+            if(source['photos'] is List) text('المرفقات المحفوظة: ${(source['photos'] as List).length} • الصور المعروضة: ${prepared.length}',size:ReportTheme.caption),
+            if(failedPhotos>0) text('تعذر تحميل $failedPhotos صور',size:ReportTheme.caption,color:ReportTheme.warning),
+            if(photosUnavailable) text('تعذر التحقق من اكتمال المرفقات المحفوظة؛ قد تكون الصور جزئية.',size:ReportTheme.caption,color:ReportTheme.warning),
+            if(missingFields.isNotEmpty) ...[pw.SizedBox(height:ReportTheme.s8),
+              text('لم تُسجل: ${missingFields.join('، ')}',size:ReportTheme.caption,color:ReportTheme.muted)],
+            if(displayWarnings.isNotEmpty) ...section('ملاحظات استكمال التقرير',[
+              ('تفاصيل المراجعة',displayWarnings.join('\n'))]),
+            pw.NewPage(freeSpace:ReportTheme.signatureReserve),
+            officialReportSignatures(font:bold,
+              roles:municipalityReport ? attendanceSignatureRoles.skip(1).toList() : attendanceSignatureRoles,
+              showStamp:!draft && DailyReportData.approved(report),
+              names:municipalityReport ? const [] : [value('reporterName'),'',value('approvedByName')],
+              dates:municipalityReport ? const [] : ['', '',
+                draft || !DailyReportData.approved(report) || DailyReportData.date(report['approvedAt']) == null ? '' : ReportFormat.dateTime(DailyReportData.date(report['approvedAt'])!)],
             ),
           ],
         ),
