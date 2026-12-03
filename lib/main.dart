@@ -1525,17 +1525,17 @@ Future<void> main() async {
     await Hive.initFlutter();
     try {
       localBox = await Hive.openBox('solid_waste_operations');
-    } catch (e) {
-      debugPrint('Hive box open failed; recreating local box: $e');
-      try {
-        await Hive.deleteBoxFromDisk('solid_waste_operations');
-      } catch (_) {}
+    } catch (firstError) {
+      // An interrupted write or transient file lock must never erase offline
+      // operations that have not reached Firestore yet.
+      debugPrint('Hive box open failed; retrying without deleting data: $firstError');
+      await Future<void>.delayed(const Duration(milliseconds: 350));
       localBox = await Hive.openBox('solid_waste_operations');
     }
   } catch (e, stack) {
     debugPrint('Local storage initialization failed: $e');
     debugPrintStack(stackTrace: stack);
-    runApp(StartupFailureScreen(message: 'تعذر تهيئة التخزين المحلي للتطبيق.\n$e'));
+    runApp(StartupFailureScreen(message: 'تعذر فتح البيانات المحلية. احتفظ بالتطبيق وبياناته على الهاتف واضغط إعادة المحاولة. العمليات التي لم تُزامن محفوظة على الجهاز؛ لا تحذف بيانات التطبيق.\n$e'));
     return;
   }
 
