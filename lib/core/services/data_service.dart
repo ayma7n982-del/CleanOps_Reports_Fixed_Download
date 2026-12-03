@@ -709,7 +709,10 @@ class DataService extends ChangeNotifier {
       throw StateError('المرفق المحلي مفقود؛ العملية محفوظة بانتظار استعادة الملف.');
     }
     final kind = '${payload['attachmentType'] ?? ''}';
-    final userId = '${payload['userId'] ?? payload['reportedBy'] ?? 'unknown'}';
+    final userId = FirebaseAuth.instance.currentUser?.uid;
+    if (userId == null || userId.isEmpty) {
+      throw StateError('يلزم تسجيل الدخول قبل رفع المرفق؛ العملية محفوظة للمزامنة لاحقًا.');
+    }
     final operationId = '${payload['id'] ?? fallbackOperationId}';
     if (operationId.isEmpty) {
       throw StateError('لا يمكن رفع مرفق دون معرّف العملية.');
