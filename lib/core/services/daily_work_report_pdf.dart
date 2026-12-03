@@ -515,8 +515,12 @@ class DailyWorkReportPdf {
             if(photosUnavailable) text('تعذر التحقق من اكتمال المرفقات المحفوظة؛ قد تكون الصور جزئية.',size:ReportTheme.caption,color:ReportTheme.warning),
             if(missingFields.isNotEmpty) ...[pw.SizedBox(height:ReportTheme.s8),
               text('لم تُسجل: ${missingFields.join('، ')}',size:ReportTheme.caption,color:ReportTheme.muted)],
-            if(displayWarnings.isNotEmpty) ...section('ملاحظات استكمال التقرير',[
-              ('تفاصيل المراجعة',displayWarnings.join('\n'))]),
+            if(displayWarnings.isNotEmpty) ...[
+              pw.SizedBox(height:ReportTheme.s8),
+              text('ملاحظات استكمال التقرير',strong:true,size:ReportTheme.subheading,color:ReportTheme.primary),
+              pw.SizedBox(height:ReportTheme.s4),
+              for(final warning in displayWarnings) text('• $warning',size:ReportTheme.caption),
+            ],
             officialReportSignatures(font:bold,
               roles:municipalityReport ? attendanceSignatureRoles.skip(1).toList() : attendanceSignatureRoles,
               showStamp:!draft && DailyReportData.approved(report),
