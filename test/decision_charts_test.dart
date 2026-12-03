@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solid_waste_operations/core/services/decision_analytics.dart';
@@ -32,6 +33,7 @@ DecisionAnalytics data() => DecisionAnalytics.calculate(
   now: DateTime(2026, 10, 29, 10), shiftText: '08:00 - 16:00');
 
 void main() {
+  setUpAll(() async => initializeDateFormatting('ar'));
   test('Arabic PDF dates avoid bidi-ambiguous ISO strings', () {
     expect(decisionReportDate(DateTime(2026, 10, 29, 10, 5)), '29 أكتوبر 2026، 10:05');
     expect(decisionReportDate(null), 'غير موثّق');
