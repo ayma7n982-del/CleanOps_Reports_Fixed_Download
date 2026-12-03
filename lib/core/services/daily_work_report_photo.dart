@@ -29,6 +29,12 @@ class DailyReportPhotos {
   });
 }
 
+class DailyReportPhotoReferences {
+  final List<Map<String, dynamic>> photos;
+  final bool complete;
+  const DailyReportPhotoReferences(this.photos, {required this.complete});
+}
+
 /// Decode off the UI isolate. A fresh pixel image strips EXIF, including GPS.
 Uint8List? _compressPhoto((Uint8List, int) input) {
   try {
@@ -59,6 +65,118 @@ Future<Uint8List?> compressReportPhoto(Uint8List bytes, {int quality = 80}) =>
 
 class DailyWorkReportPhotoSelector {
   const DailyWorkReportPhotoSelector._();
+
+  /// Legacy photo documents have parentTripId/userId but no groupId.
+  static List<Map<String, dynamic>> verifiedReferences(
+    Iterable<Map<String, dynamic>> photos,
+    Iterable<Map<String, dynamic>> trips,
+  ) {
+    final parents = {
+      for (final trip in trips)
+        if (trip['_entity'] == 'trip' &&
+            trip['isDeleted'] != true &&
+            TripLifecycle.isCompleted(trip['status']))
+          '${trip['id']}': trip,
+    };
+    final selected = <String, Map<String, dynamic>>{};
+    for (final photo in photos) {
+      final parent = parents['${photo['parentTripId'] ?? ''}'];
+      final url = '${photo['attachmentUrl'] ?? ''}'.trim();
+      if (photo['_entity'] != 'trip_photo' ||
+          photo['isDeleted'] == true ||
+          parent == null ||
+          '${parent['supervisorId'] ?? ''}'.isEmpty ||
+          photo['userId'] != parent['supervisorId'] ||
+          url.isEmpty)
+        continue;
+      selected[url] = {
+        for (final key in [
+          'id',
+          'parentTripId',
+          'attachmentUrl',
+          'locationName',
+        ])
+          if (photo[key] != null) key: photo[key],
+        'street': parent['street'] ?? '',
+        if (DailyReportData.date(photo['createdAt']) case final at?)
+          'createdAt': at.toIso8601String(),
+      };
+    }
+    final rows = selected.values.toList()
+      ..sort(
+        (a, b) =>
+            '${b['createdAt'] ?? ''}'.compareTo('${a['createdAt'] ?? ''}'),
+      );
+    return rows;
+  }
+
+  /// Called with the already scoped group/day/shift trips during submission.
+  static Future<DailyReportPhotoReferences> referencesForTrips(
+    List<Map<String, dynamic>> source, {
+    int limit = 8,
+  }) async {
+    final trips = source
+        .where(
+          (r) =>
+              r['_entity'] == 'trip' &&
+              r['isDeleted'] != true &&
+              TripLifecycle.isCompleted(r['status']) &&
+              '${r['id'] ?? ''}'.isNotEmpty,
+        )
+        .toList();
+    if (trips.isEmpty)
+      return const DailyReportPhotoReferences([], complete: true);
+    if (Firebase.apps.isEmpty)
+      return const DailyReportPhotoReferences([], complete: false);
+    trips.sort(
+      (a, b) => '${b['startedAt'] ?? b['createdAt'] ?? ''}'.compareTo(
+        '${a['startedAt'] ?? a['createdAt'] ?? ''}',
+      ),
+    );
+    final photos = <Map<String, dynamic>>[];
+    var complete = true;
+    for (var offset = 0; offset < trips.length; offset += 30) {
+      // At most three bounded child queries; a huge day is explicitly partial.
+      if (offset >= 90) {
+        complete = false;
+        break;
+      }
+      try {
+        final snap = await FirebaseFirestore.instance
+            .collection('operations')
+            .where(
+              'parentTripId',
+              whereIn: trips
+                  .skip(offset)
+                  .take(30)
+                  .map((r) => '${r['id']}')
+                  .toList(),
+            )
+            .get(const GetOptions(source: Source.server))
+            .timeout(const Duration(seconds: 7));
+        photos.addAll(
+          verifiedReferences(
+            snap.docs.map((d) => <String, dynamic>{...d.data(), 'id': d.id}),
+            trips,
+          ),
+        );
+        if (photos.length >= limit) break;
+      } catch (_) {
+        complete = false;
+      }
+    }
+    final expected = trips.fold<int>(
+      0,
+      (sum, r) =>
+          sum + (r['photoCount'] is num ? (r['photoCount'] as num).toInt() : 0),
+    );
+    if (photos.length < (expected < limit ? expected : limit)) complete = false;
+    return DailyReportPhotoReferences(
+      photos.take(limit).toList(),
+      complete: complete,
+    );
+  }
+
   static Future<DailyWorkReportPhoto?> select(
     Map<String, dynamic> report,
     DataService data,
@@ -94,7 +212,7 @@ class DailyWorkReportPhotoSelector {
     }
     final locked =
         DailyReportData.approved(report) || report['status'] == 'submitted';
-    var unavailable = false;
+    var unavailable = snapshot['photosComplete'] == false;
     if (!locked && Firebase.apps.isNotEmpty && data.online) {
       try {
         final snap = await FirebaseFirestore.instance
@@ -118,14 +236,12 @@ class DailyWorkReportPhotoSelector {
               WorkReportSummary.dayKey(at) == WorkReportSummary.dayKey(day))
             trips['${row['id']}'] = row;
         }
-        for (final row in rows) {
-          final trip = trips['${row['parentTripId'] ?? ''}'];
-          if (row['_entity'] == 'trip_photo' &&
-              row['isDeleted'] != true &&
-              trip != null &&
-              row['userId'] == trip['supervisorId'])
-            candidates.add({...row, 'street': trip['street']});
-        }
+        final references = await referencesForTrips(
+          trips.values.toList(),
+          limit: limit,
+        );
+        candidates.addAll(references.photos);
+        unavailable |= !references.complete;
       } catch (_) {
         unavailable = true;
       }

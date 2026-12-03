@@ -607,10 +607,12 @@ class _WorkReportsDashboardState extends State<WorkReportsDashboard> {
           throw StateError(
             'تغيرت سجلات المصدر أثناء المراجعة؛ أعد فتح ملخص الإرسال.',
           );
+        final photoReferences = await DailyWorkReportPhotoSelector.referencesForTrips(latest.tripRecords);
         updated = {
           ...updated,
           ...latest.counts,
-          'sourceSnapshot': latest.snapshot(),
+          'sourceSnapshot': {...latest.snapshot(),
+            'photos':photoReferences.photos,'photosComplete':photoReferences.complete},
         };
       }
       updated.addAll({

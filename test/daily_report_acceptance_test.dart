@@ -160,6 +160,44 @@ void main() {
       throwsStateError,
     );
   });
+  test('legacy photos without groupId are linked through verified completed parent trips', () {
+    final trips = <Map<String, dynamic>>[
+      {
+        'id': 't1',
+        '_entity': 'trip',
+        'groupId': 'g1',
+        'status': 'completed',
+        'supervisorId': 'u1',
+        'street': 'الشارع الرئيسي',
+      },
+      {
+        'id': 'active',
+        '_entity': 'trip',
+        'groupId': 'g1',
+        'status': 'in_progress',
+        'supervisorId': 'u1',
+      },
+    ];
+    Map<String, dynamic> photo(String id, String parent, String user) => {
+      'id': id,
+      '_entity': 'trip_photo',
+      'parentTripId': parent,
+      'userId': user,
+      'attachmentUrl': 'gs://test/$id.jpg',
+      'createdAt': '2026-12-03T08:00:00Z',
+    };
+    final references = DailyWorkReportPhotoSelector.verifiedReferences([
+      photo('valid', 't1', 'u1'),
+      photo('forged', 't1', 'other'),
+      photo('active-photo', 'active', 'u1'),
+      photo('foreign', 'foreign-trip', 'u1'),
+      {...photo('deleted', 't1', 'u1'), 'isDeleted': true},
+    ], trips);
+    expect(references, hasLength(1));
+    expect(references.single['id'], 'valid');
+    expect(references.single['street'], 'الشارع الرئيسي');
+  });
+
   test('formatting uses western digits and Hebron DST for instants', () {
     expect(ReportFormat.date(DateTime(2026, 12, 3)), '03/12/2026');
     expect(
