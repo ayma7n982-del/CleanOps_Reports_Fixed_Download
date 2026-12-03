@@ -15,6 +15,7 @@ pw.Widget officialReportHeader({
   pw.ImageProvider? unicefLogo,
   bool english = false,
   List<String> details = const [],
+  String reportNumber = '',
 }) {
   const rule = PdfColor.fromInt(0xFFD3E2DF);
   const green = PdfColor.fromInt(0xFF126354);
@@ -70,6 +71,14 @@ pw.Widget officialReportHeader({
           pw.Text(title, textAlign: english ? pw.TextAlign.left : pw.TextAlign.right, style: pw.TextStyle(font: bold, fontSize: 16, color: ink)),
           pw.SizedBox(height: 5),
           pw.Wrap(spacing: 14, runSpacing: 3, children: [
+            if (reportNumber.isNotEmpty)
+              pw.Row(mainAxisSize: pw.MainAxisSize.min, children: [
+                pw.Text(english ? 'Report number: ' : 'رقم التقرير: ',
+                  style: pw.TextStyle(font: regular, fontSize: 8.5, color: ink)),
+                pw.Directionality(textDirection: pw.TextDirection.ltr,
+                  child: pw.Text(reportNumber, textDirection: pw.TextDirection.ltr,
+                    style: pw.TextStyle(font: regular, fontSize: 8.5, color: ink))),
+              ]),
             for (final detail in [
               '${english ? 'Issue date' : 'تاريخ الإصدار'}: $issueDate',
               ...details,

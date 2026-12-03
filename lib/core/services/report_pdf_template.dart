@@ -10,6 +10,7 @@ import 'report_ratios.dart';
 class ReportPdfTemplate {
   final pw.Font regular;
   final pw.Font bold;
+  final pw.Font? symbols;
   final AppUser? user;
   final String title;
   final bool draft;
@@ -20,7 +21,7 @@ class ReportPdfTemplate {
   final String municipalityName, councilName, projectName;
   bool get english => languageCode == 'en';
   String t(String ar, String en) => english ? en : ar;
-  ReportPdfTemplate({this.draft = false, required this.regular, required this.bold, required this.user, required this.title, required this.snapshot, this.logo, this.municipalityLogo, this.councilLogo, this.unicefLogo, this.languageCode = 'ar', this.municipalityName = '', this.councilName = '', this.projectName = ''});
+  ReportPdfTemplate({this.draft = false, this.symbols, required this.regular, required this.bold, required this.user, required this.title, required this.snapshot, this.logo, this.municipalityLogo, this.councilLogo, this.unicefLogo, this.languageCode = 'ar', this.municipalityName = '', this.councilName = '', this.projectName = ''});
 
   pw.Widget _kpi(String label, String value) => pw.Container(
     padding: const pw.EdgeInsets.all(9),
@@ -129,6 +130,7 @@ class ReportPdfTemplate {
   pw.Widget header(pw.Context context) => officialReportHeader(
     regular: regular, bold: bold, title: title, issuedAt: snapshot.generatedAt,
     english: english,
+    reportNumber: draft ? '' : snapshot.officialReportNumber,
     municipality: municipalityName.isNotEmpty ? municipalityName : snapshot.municipalityNames.join(' • '), council: councilName,
         municipalityLogo: municipalityLogo, councilLogo: councilLogo, unicefLogo: unicefLogo,
     details: [
@@ -145,7 +147,7 @@ class ReportPdfTemplate {
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.fromLTRB(28, 32, 28, 32),
       textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl,
-      theme: pw.ThemeData.withFont(base: regular, bold: bold),
+      theme: pw.ThemeData.withFont(base: regular, bold: bold, fontFallback: [if (symbols != null) symbols!]),
       buildForeground: draft
           ? (_) => pw.Center(
               child: pw.Transform.rotate(

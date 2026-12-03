@@ -26,12 +26,19 @@ class ReportFormat {
     return tz.TZDateTime.from(value, tz.getLocation('Asia/Hebron'));
   }
 
+  static String _two(int value) => value.toString().padLeft(2, '0');
   static String date(DateTime value) =>
-      DateFormat('dd/MM/yyyy', 'en').format(value);
-  static String dateTime(DateTime value) =>
-      DateFormat('dd/MM/yyyy HH:mm', 'en').format(localInstant(value));
-  static String time(DateTime value) =>
-      DateFormat('HH:mm', 'en').format(localInstant(value));
+      '${_two(value.day)}/${_two(value.month)}/${value.year.toString().padLeft(4, '0')}';
+  static String dateTime(DateTime value) {
+    final local = localInstant(value);
+    return '${date(local)} ${_two(local.hour)}:${_two(local.minute)}';
+  }
+
+  static String time(DateTime value) {
+    final local = localInstant(value);
+    return '${_two(local.hour)}:${_two(local.minute)}';
+  }
+
   static String weekday(DateTime value) => const [
     'الاثنين',
     'الثلاثاء',

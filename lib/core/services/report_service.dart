@@ -96,6 +96,7 @@ class ReportSnapshot {
   final String search, containerStatus;
   final List<Map<String, dynamic>> containerRecords, tripRecords;
   final String reportId;
+  final String officialReportNumber;
   final String periodLabel;
   final DateTime generatedAt;
   /// True when records were capped or cannot be attributed to a selected cycle.
@@ -128,6 +129,7 @@ class ReportSnapshot {
     required this.tripsByMunicipality, required this.attendanceByMunicipality, required this.absenceByGroup, required this.containersByMunicipality, required this.containersByGroup, required this.cycles,
     this.selectedMunicipality, this.selectedGroup, this.selectedCycle, this.reportType,
     required this.reportId,
+    this.officialReportNumber = '',
     required this.periodLabel,
     required this.generatedAt,
     this.sourceMayBeIncomplete = false,
@@ -634,6 +636,7 @@ class ReportService {
     final bold = pw.Font.ttf(
       await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'),
     );
+    final symbols = pw.Font.ttf(await rootBundle.load('assets/fonts/ReportSymbols.ttf'));
     final selectedMunicipality =
         s.selectedMunicipality ??
         (s.municipalityNames.length == 1 ? s.municipalityNames.first : '');
@@ -676,6 +679,7 @@ class ReportService {
     doc.addPage(
       ReportPdfTemplate(
         draft: draft,
+        symbols: symbols,
         regular: regular,
         bold: bold,
         user: user,
@@ -763,6 +767,7 @@ class ReportService {
           file.name.endsWith('.xml')) {
         final xml = XmlDocument.parse(utf8.decode(file.content as List<int>));
         for (final view in xml.findAllElements('sheetView')) {
+          view.setAttribute('rightToLeft', en ? '0' : '1');
           view.children.insert(
             0,
             XmlElement(XmlName('pane'), [

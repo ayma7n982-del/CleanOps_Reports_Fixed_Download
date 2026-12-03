@@ -95,7 +95,7 @@ void main() {
           final rows = ReportContent.rows(selected, english: english);
           final workbook = Excel.decodeBytes(reports.buildOperationalExcelBytes(selected, languageCode: language));
           final sheet = workbook.tables['Report']!;
-          expect(sheet.isRTL,!english);
+
           final sheetRows = sheet.rows;
           expect(sheetRows.length, rows.length);
           for (var index = 0; index < rows.length; index++) {
@@ -111,6 +111,7 @@ void main() {
           final zipped = ZipDecoder().decodeBytes(reports.buildOperationalExcelBytes(selected,languageCode:language));
           final sheetXml = utf8.decode(zipped.files.firstWhere((file)=>file.name=='xl/worksheets/sheet1.xml').content as List<int>);
           expect(sheetXml,contains('state="frozen"'));
+          expect(sheetXml,contains('rightToLeft="${english ? '0' : '1'}"'));
           expect(csv, contains('MAIN'));
           expect(csv, contains('+25.0%'));
           for (final ratio in ReportContent.ratios(selected)) {

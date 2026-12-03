@@ -120,6 +120,9 @@ class DailyWorkReportPdf {
     final bold = pw.Font.ttf(
       await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'),
     );
+    final symbols = pw.Font.ttf(
+      await rootBundle.load('assets/fonts/ReportSymbols.ttf'),
+    );
     final prefs = await ReportBrandingStore.read(
       municipality: '${report['municipalityName'] ?? ''}',
       council: '${report['councilName'] ?? ''}',
@@ -292,12 +295,23 @@ class DailyWorkReportPdf {
                 ],
               ),
             pw.SizedBox(height: 4),
-            text(
-              [
+            pw.Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
                 for (var i = 0; i < values.length; i++)
-                  '${labels[i]}: ${ReportFormat.number(values[i])} (${RatioMath.display(known ? RatioMath.percent(values[i], total) : null)})',
-              ].join('    '),
-              size: 8,
+                  pw.Row(
+                    mainAxisSize: pw.MainAxisSize.min,
+                    children: [
+                      text('${labels[i]}: ', size: 8),
+                      pw.Text(
+                        '${ReportFormat.number(values[i])} (${RatioMath.display(known ? RatioMath.percent(values[i], total) : null)})',
+                        textDirection: pw.TextDirection.ltr,
+                        style: pw.TextStyle(font: regular, fontSize: 8),
+                      ),
+                    ],
+                  ),
+              ],
             ),
             text(basis, size: 7),
           ],
@@ -337,7 +351,11 @@ class DailyWorkReportPdf {
             pageFormat: PdfPageFormat.a4,
             margin: const pw.EdgeInsets.fromLTRB(30, 26, 30, 30),
             textDirection: pw.TextDirection.rtl,
-            theme: pw.ThemeData.withFont(base: regular, bold: bold),
+            theme: pw.ThemeData.withFont(
+              base: regular,
+              bold: bold,
+              fontFallback: [symbols],
+            ),
             buildForeground: draft
                 ? (_) => pw.Center(
                     child: pw.Transform.rotate(
@@ -367,10 +385,8 @@ class DailyWorkReportPdf {
             municipalityLogo: logo('report_municipality_logo_base64'),
             councilLogo: logo('report_council_logo_base64'),
             unicefLogo: logo('report_unicef_logo_base64'),
-            details: [
-              '${ReportFormat.weekday(day)} ${ReportFormat.date(day)}',
-              if (number.isNotEmpty && !draft) 'رقم التقرير: $number',
-            ],
+            reportNumber: draft ? '' : number,
+            details: ['${ReportFormat.weekday(day)} ${ReportFormat.date(day)}'],
           ),
           footer: (context) => officialReportFooter(
             context,

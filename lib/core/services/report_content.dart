@@ -127,7 +127,7 @@ class ReportContent {
     String t(String ar, String en) => english ? en : ar;
     return [
       [t('المؤشر', 'Metric'), t('القيمة', 'Value')],
-      [t('معرّف التقرير', 'Report ID'), s.reportId],
+      [t('رقم التقرير', 'Report number'), s.officialReportNumber.isEmpty ? '—' : s.officialReportNumber],
       [t('نوع التقرير', 'Report type'), ReportFormat.type(s.reportType, english: english)],
       [t('الفترة', 'Period'), s.periodLabel],
       [t('الفلاتر', 'Filters'), s.filterLabel(english: english)],
