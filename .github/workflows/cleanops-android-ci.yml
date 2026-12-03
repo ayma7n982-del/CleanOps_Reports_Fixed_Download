@@ -1,5 +1,5 @@
 name: CleanOps Android APK
-# Manual APK requests are triggered by a [build-apk] commit.
+# Manual APK requests are triggered by a [build-apk] commit; this request builds the current main source.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
