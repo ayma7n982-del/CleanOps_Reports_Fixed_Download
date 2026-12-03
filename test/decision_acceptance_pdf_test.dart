@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solid_waste_operations/core/services/decision_analytics.dart';
 import 'package:solid_waste_operations/core/services/decision_pdf_export.dart';
@@ -53,6 +54,7 @@ Future<void> saveReport(DecisionAnalytics data, String name, String section,
 }
 
 void main() {
+  setUpAll(() async => initializeDateFormatting('ar'));
   testWidgets('dense Arabic names and 24 groups render multi-page chart reports', (tester) async {
     final data=denseData();
     expect(data.groups.length,24);
