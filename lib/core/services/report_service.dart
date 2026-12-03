@@ -724,6 +724,7 @@ class ReportService {
     final en = languageCode == 'en';
     final excel = Excel.createExcel();
     final sheet = excel['Report'];
+    excel.setDefaultSheet('Report');
     final rows = ReportContent.rows(s, english: en);
     sheet.isRTL = !en;
     sheet.setColumnWidth(0, 42);

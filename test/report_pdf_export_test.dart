@@ -96,6 +96,7 @@ void main() {
           final english = language == 'en';
           final rows = ReportContent.rows(selected, english: english);
           final workbook = Excel.decodeBytes(reports.buildOperationalExcelBytes(selected, languageCode: language));
+          expect(workbook.getDefaultSheet(),'Report');
           final sheet = workbook.tables['Report']!;
 
           final sheetRows = sheet.rows;
