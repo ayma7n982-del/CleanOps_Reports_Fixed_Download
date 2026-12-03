@@ -232,6 +232,8 @@ class DailyWorkReportPdf {
               ? rows.every(DailyReportData.complete)
               : DailyReportData.complete(report));
       final total = known ? values.fold<int>(0, (sum, v) => sum + v!) : 0;
+      if(values.every((v)=>v==null)) return pw.Padding(padding:const pw.EdgeInsets.only(top:ReportTheme.s8),
+        child:text('$heading: الأعداد غير مكتملة.',size:ReportTheme.caption,color:ReportTheme.muted));
       return pw.Container(
         margin: const pw.EdgeInsets.only(top: ReportTheme.s8),
         padding: const pw.EdgeInsets.all(ReportTheme.s8),
@@ -514,7 +516,6 @@ class DailyWorkReportPdf {
               text('لم تُسجل: ${missingFields.join('، ')}',size:ReportTheme.caption,color:ReportTheme.muted)],
             if(displayWarnings.isNotEmpty) ...section('ملاحظات استكمال التقرير',[
               ('تفاصيل المراجعة',displayWarnings.join('\n'))]),
-            pw.NewPage(freeSpace:ReportTheme.signatureReserve),
             officialReportSignatures(font:bold,
               roles:municipalityReport ? attendanceSignatureRoles.skip(1).toList() : attendanceSignatureRoles,
               showStamp:!draft && DailyReportData.approved(report),
