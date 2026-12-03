@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:intl/date_symbol_data_local.dart';
 import 'dart:convert';
 import 'package:excel/excel.dart';
 import 'package:solid_waste_operations/core/services/report_content.dart';
@@ -14,6 +15,7 @@ import 'package:solid_waste_operations/core/services/local_store.dart';
 import 'package:solid_waste_operations/core/services/report_service.dart';
 
 void main() {
+  setUpAll(() async => initializeDateFormatting('ar'));
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('operational PDF export builds a real PDF document from a fixed snapshot',
