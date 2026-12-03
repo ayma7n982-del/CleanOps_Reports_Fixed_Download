@@ -632,7 +632,7 @@ class _MessagesCenterScreenState extends State<MessagesCenterScreen> {
 
   Future<void> _openComposer(AppUser user, MessagingService messaging, {String initialMode = 'broadcast', bool startWithSchedule = false}) async {
     composer.clear();
-    type = user.role == 'group_supervisor' ? 'emergency' : 'info';
+    type = 'info';
     selectedGroup = null;
     supervisorBroadcast = false;
     recipientMode = initialMode;
@@ -849,6 +849,20 @@ class _MessagesCenterScreenState extends State<MessagesCenterScreen> {
                 onPressed: sending || (recipientMode == 'direct' && selectedRecipient == null) || (canChooseGroup &&
                     (selectedGroup == null || !groups.contains(selectedGroup)))
                     ? null : () async {
+                  if (type == 'emergency') {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (dialogContext) => AlertDialog(
+                        title: const AppText('تأكيد إرسال الطوارئ'),
+                        content: const AppText('ستُرسل هذه الرسالة كبلاغ طوارئ. هل تريد المتابعة؟'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const AppText('إلغاء')),
+                          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const AppText('إرسال الطوارئ')),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true || !context.mounted) return;
+                  }
                   setSheetState(() => sending = true);
                   try {
                     if (scheduledAt != null) {
