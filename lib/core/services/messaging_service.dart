@@ -145,7 +145,8 @@ class MessagingService extends ChangeNotifier {
     _user = user;
     _uid = user?.id;
     _groupId = user?.groupId;
-    messages = (user == null || !config.localMessagingEnabled) ? [] : store.cachedMessages(user.id).map(MessageItem.fromLocal).toList();
+    messages = (user == null || !config.localMessagingEnabled) ? [] : store.cachedMessages(user.id)
+        .map(MessageItem.fromLocal).where(_keepInLocalCache).toList();
     _applyLocalReadState();
     notifyListeners();
     if (user == null || !config.onlineMessagingEnabled || Firebase.apps.isEmpty) return;
@@ -241,10 +242,18 @@ class MessagingService extends ChangeNotifier {
     ) : m).toList();
   }
 
+  bool _keepInLocalCache(MessageItem message) {
+    if (message.deliveryStatus == 'pending' || message.deliveryStatus == 'failed') return true;
+    final days = config.messageRetentionDays;
+    if (days <= 0) return true;
+    return !message.timestamp.isBefore(DateTime.now().subtract(Duration(days: days)));
+  }
+
   Future<void> _saveCache() async {
     final uid = _uid;
     if (uid == null) return;
-    await store.saveCachedMessages(uid, messages.map((m) => m.toLocalJson()).toList());
+    await store.saveCachedMessages(uid, messages.where(_keepInLocalCache)
+        .map((m) => m.toLocalJson()).toList());
   }
 
   int get unreadCount => messages.where((m) => m.senderId != _uid && !m.isRead).length;
