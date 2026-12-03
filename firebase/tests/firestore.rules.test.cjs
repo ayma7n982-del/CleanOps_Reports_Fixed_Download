@@ -1199,3 +1199,53 @@ test('archives a group in scope and preserves its Firestore record', async () =>
   assert.equal((await getDoc(own)).data().isDeleted, true);
   await assertSucceeds(updateDoc(doc(db('manager'), 'operations', 'group-other'), archive('manager')));
 });
+
+test('L2 worker writes stay inside its municipality before and after edits', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin = ctx.firestore();
+    await setDoc(doc(admin,'operations','group-owned'), {
+      _entity:'group',municipalityCoordinatorId:'coordinator'});
+    await setDoc(doc(admin,'operations','group-foreign'), {
+      _entity:'group',municipalityCoordinatorId:'other-coordinator'});
+    await setDoc(doc(admin,'operations','worker-foreign'), {
+      _entity:'worker',municipalityCoordinatorId:'other-coordinator',
+      groupId:'group-foreign',name:'Foreign'});
+    await setDoc(doc(admin,'operations','worker-legacy'), {
+      _entity:'worker',groupId:'group-owned',name:'Legacy'});
+    await setDoc(doc(admin,'operations','worker-unknown'), {
+      _entity:'worker',groupId:'unresolved',name:'Unknown'});
+  });
+  const client = db('coordinator');
+  await assertSucceeds(setDoc(doc(client,'operations','worker-own'), {
+    _entity:'worker',municipalityCoordinatorId:'coordinator',groupId:'group-owned',name:'Own'}));
+  await assertFails(setDoc(doc(client,'operations','worker-spoof'), {
+    _entity:'worker',municipalityCoordinatorId:'other-coordinator',groupId:'group-owned'}));
+  await assertFails(setDoc(doc(client,'operations','worker-cross-group'), {
+    _entity:'worker',municipalityCoordinatorId:'coordinator',groupId:'group-foreign'}));
+  await assertFails(updateDoc(doc(client,'operations','worker-foreign'), {name:'Changed'}));
+  await assertFails(updateDoc(doc(client,'operations','worker-foreign'), {
+    municipalityCoordinatorId:'coordinator',groupId:'group-owned'}));
+  await assertFails(updateDoc(doc(client,'operations','worker-own'), {
+    municipalityCoordinatorId:'other-coordinator'}));
+  await assertFails(updateDoc(doc(client,'operations','worker-own'), {groupId:'group-foreign'}));
+  await assertSucceeds(updateDoc(doc(client,'operations','worker-legacy'), {name:'Repaired'}));
+  await assertFails(updateDoc(doc(client,'operations','worker-unknown'), {name:'Unverified'}));
+});
+
+test('L2 cannot create, claim, or edit a group outside its municipality', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(),'operations','foreign-group'), {
+      _entity:'group',municipalityCoordinatorId:'other-coordinator',name:'Foreign'});
+  });
+  const client = db('coordinator');
+  await assertSucceeds(setDoc(doc(client,'operations','own-group'), {
+    _entity:'group',municipalityCoordinatorId:'coordinator',name:'Own'}));
+  await assertFails(setDoc(doc(client,'operations','spoof-group'), {
+    _entity:'group',municipalityCoordinatorId:'other-coordinator'}));
+  await assertFails(updateDoc(doc(client,'operations','foreign-group'), {name:'Changed'}));
+  await assertFails(updateDoc(doc(client,'operations','foreign-group'), {
+    municipalityCoordinatorId:'coordinator'}));
+  await assertFails(updateDoc(doc(client,'operations','own-group'), {
+    municipalityCoordinatorId:'other-coordinator'}));
+  await assertSucceeds(updateDoc(doc(client,'operations','own-group'), {name:'Renamed'}));
+});
