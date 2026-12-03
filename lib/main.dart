@@ -1012,8 +1012,42 @@ class PermissionsPage extends StatefulWidget {
 class _PermissionsState extends State<PermissionsPage> {
   String selected = roles.first;
   bool showAdvanced = false;
+  bool loadingRole = true;
+  String? roleLoadError;
+  Map<String, FeaturePolicy> selectedPolicies = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRole(selected);
+  }
+
+  Future<void> _loadRole(String role) async {
+    setState(() {
+      loadingRole = true;
+      roleLoadError = null;
+      selectedPolicies = {};
+    });
+    try {
+      if (Firebase.apps.isEmpty) throw StateError('Firebase غير متاح');
+      final snapshot = await FirebaseFirestore.instance
+          .collection('config').doc('roles').collection('items').doc(role).get();
+      final raw = Map<String, dynamic>.from(snapshot.data()?['features'] as Map? ?? {});
+      if (!mounted || selected != role) return;
+      setState(() {
+        selectedPolicies = raw.map((key, value) => MapEntry(
+          key, FeaturePolicy.fromJson(Map<String, dynamic>.from(value as Map))));
+        loadingRole = false;
+      });
+    } catch (e) {
+      if (!mounted || selected != role) return;
+      setState(() {
+        loadingRole = false;
+        roleLoadError = '$e';
+      });
+    }
+  }
   @override Widget build(BuildContext context) {
-    final config = context.watch<ConfigService>();
     return Directionality(
       textDirection: context.watch<LocaleController>().isArabic ? ui.TextDirection.rtl : ui.TextDirection.ltr,
       child: Scaffold(
@@ -1024,7 +1058,7 @@ class _PermissionsState extends State<PermissionsPage> {
             DropdownButtonFormField<String>(
               value: selected,
               items: roles.map((r) => DropdownMenuItem(value: r, child: AppText(roleNames[r]!))).toList(),
-              onChanged: (v) { if (v != null) setState(() => selected = v); },
+              onChanged: (v) { if (v != null) { setState(() => selected = v); _loadRole(v); } },
               decoration: InputDecoration(labelText: tr('اختر الدور الوظيفي')),
             ),
             const SizedBox(height: 12),
@@ -1036,10 +1070,10 @@ class _PermissionsState extends State<PermissionsPage> {
               onChanged: (value) => setState(() => showAdvanced = value),
             ),
             const SizedBox(height: 12),
-            ...allFeatures.entries.map((entry) {
-              final policy = selected == config.attachedRole
-                  ? (config.policies[entry.key] ?? defaultPolicy(selected, entry.key))
-                  : defaultPolicy(selected, entry.key);
+            if (loadingRole) const Center(child: CircularProgressIndicator()),
+            if (roleLoadError != null) AppText('تعذر تحميل صلاحيات الدور: $roleLoadError'),
+            if (!loadingRole && roleLoadError == null) ...allFeatures.entries.map((entry) {
+              final policy = selectedPolicies[entry.key] ?? defaultPolicy(selected, entry.key);
               return Card(
                 child: ExpansionTile(
                   leading: FeatureIcon(entry.key),
@@ -1082,7 +1116,10 @@ class _PermissionsState extends State<PermissionsPage> {
 
   Future<void> _set(String feature, FeaturePolicy policy) async {
     try {
-      await context.read<ConfigService>().setPolicy(selected, feature, policy);
+      if (loadingRole || roleLoadError != null) return;
+      final role = selected;
+      await context.read<ConfigService>().setPolicy(role, feature, policy);
+      if (mounted && selected == role) setState(() => selectedPolicies[feature] = policy);
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: AppText('تعذر حفظ الصلاحية: $e')));
     }
