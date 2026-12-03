@@ -43,6 +43,21 @@ class MessageItem {
     this.deliveryStatus = 'sent',
   });
 
+  MessageItem copyWith({bool? isRead, String? deliveryStatus}) => MessageItem(
+        messageId: messageId,
+        senderId: senderId,
+        targetUserId: targetUserId,
+        targetGroupId: targetGroupId,
+        replyToMessageId: replyToMessageId,
+        content: content,
+        timestamp: timestamp,
+        type: type,
+        isRead: isRead ?? this.isRead,
+        senderName: senderName,
+        senderRole: senderRole,
+        deliveryStatus: deliveryStatus ?? this.deliveryStatus,
+      );
+
   bool isForUser(String uid, String? groupId) =>
       senderId == uid || targetUserId == uid ||
       (targetGroupId != null && targetGroupId!.isNotEmpty && targetGroupId == groupId) ||
@@ -549,19 +564,7 @@ class MessagingService extends ChangeNotifier {
     final index = messages.indexWhere((m) => m.messageId == messageId);
     if (index < 0) return;
     final m = messages[index];
-    messages[index] = MessageItem(
-      messageId: m.messageId,
-      senderId: m.senderId,
-      content: m.content,
-      timestamp: m.timestamp,
-      type: m.type,
-      isRead: m.isRead,
-      targetUserId: m.targetUserId,
-      targetGroupId: m.targetGroupId,
-      senderName: m.senderName,
-      senderRole: m.senderRole,
-      deliveryStatus: status,
-    );
+    messages[index] = m.copyWith(deliveryStatus: status);
     unawaited(_saveCache());
     notifyListeners();
   }
