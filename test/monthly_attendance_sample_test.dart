@@ -48,5 +48,10 @@ void main() {
     final file = File('build/sample_reports/monthly_municipality.pdf');
     await file.create(recursive: true);
     await file.writeAsBytes(bytes);
+    final english = await renderMonthlyAttendanceFixture(
+      month: month, roster: roster, records: records, english: true,
+    );
+    expect(String.fromCharCodes(english.take(5)), '%PDF-');
+    await File('build/sample_reports/monthly_municipality_en.pdf').writeAsBytes(english);
   });
 }
