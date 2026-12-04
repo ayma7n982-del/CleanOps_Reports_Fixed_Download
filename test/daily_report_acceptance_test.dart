@@ -247,6 +247,10 @@ void main() {
         'group_long',
         DailyWorkReportPdf.build(long, fieldPhotos: photos.take(6).toList()),
       );
+      await save('group_complete',DailyWorkReportPdf.build(sampleReport(),fieldPhotos:photos.take(2).toList()));
+      await save('group_long_caption',DailyWorkReportPdf.build(sampleReport(),fieldPhotos:[
+        DailyWorkReportPhoto(compressed,'${List.filled(25,'اسم موقع ميداني طويل محفوظ دون قص').join(' ')} CAPTION_COMPLETE_END')
+      ]));
       final empty = sampleReport(status: 'draft');
       empty['sourceSnapshot'] = {};
       for (final key in DailyReportData.countKeys) {
