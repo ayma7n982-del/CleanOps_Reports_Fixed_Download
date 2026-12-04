@@ -427,3 +427,16 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
     return '—';
   }
 }
+
+@visibleForTesting
+Future<Uint8List> renderMonthlyAttendanceFixture({
+  required DateTime month,
+  required List<Map<String, dynamic>> roster,
+  required List<Map<String, dynamic>> records,
+}) {
+  final state = _MonthlyAttendanceReportScreenState()
+    ..month = month
+    ..roster = roster;
+  return state._pdfBytes(MonthlyAttendanceRows(roster, records),
+    DateUtils.getDaysInMonth(month.year, month.month));
+}
