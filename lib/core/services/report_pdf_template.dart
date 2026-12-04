@@ -141,7 +141,7 @@ class ReportPdfTemplate {
   );
 
   pw.Widget footer(pw.Context context) =>
-      officialReportFooter(context, font: regular, english: english, note: draft ? t('مسودة — غير معتمد', 'Draft — unapproved') : '');
+      officialReportFooter(context, font: regular, english: english, note: draft ? t('مسودة', 'Draft') : '');
   pw.MultiPage page() => pw.MultiPage(
     maxPages: 500,
     pageTheme: pw.PageTheme(
@@ -149,27 +149,6 @@ class ReportPdfTemplate {
       margin: const pw.EdgeInsets.fromLTRB(28, 32, 28, 32),
       textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl,
       theme: pw.ThemeData.withFont(base: regular, bold: bold, fontFallback: [if (symbols != null) symbols!]),
-      buildForeground: draft
-          ? (_) => pw.Center(
-              child: pw.Transform.rotate(
-                angle: -.5,
-                child: pw.Opacity(
-                  opacity: .16,
-                  child: pw.Text(
-                    t('مسودة — غير معتمد', 'Draft — unapproved'),
-                    textDirection: english
-                        ? pw.TextDirection.ltr
-                        : pw.TextDirection.rtl,
-                    style: pw.TextStyle(
-                      font: bold,
-                      fontSize: 42,
-                      color: PdfColors.teal800,
-                    ),
-                  ),
-                ),
-              ),
-            )
-          : null,
     ),
     header: header,
     footer: footer,
