@@ -353,7 +353,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
     final doc = pw.Document();
     doc.addPage(pw.MultiPage(
       pageFormat: weekly ? PdfPageFormat.a4.landscape : PdfPageFormat.a3.landscape,
-      margin: const pw.EdgeInsets.all(margin),
+      margin: pw.EdgeInsets.all(margin),
       textDirection: pw.TextDirection.rtl,
       theme: pw.ThemeData.withFont(base: regular, bold: bold),
       header: (_) => officialReportHeader(
