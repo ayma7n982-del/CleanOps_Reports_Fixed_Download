@@ -16,6 +16,7 @@ pw.Widget officialReportHeader({
   bool english = false,
   List<String> details = const [],
   String reportNumber = '',
+  bool showAllInstitutionNames = false,
 }) {
   const rule = PdfColor.fromInt(0xFFD3E2DF);
   const green = PdfColor.fromInt(0xFF126354);
@@ -25,8 +26,11 @@ pw.Widget officialReportHeader({
     (municipality.trim(), municipalityLogo),
     (council.trim(), councilLogo),
     (english ? 'UNICEF' : 'اليونيسف', unicefLogo),
-  ].where((institution) => institution.$1.isNotEmpty &&
-      (institution.$1 != (english ? 'UNICEF' : 'اليونيسف') || institution.$2 != null)).toList();
+  ].where((institution) {
+    if (showAllInstitutionNames) return true;
+    return institution.$1.isNotEmpty &&
+        (institution.$1 != (english ? 'UNICEF' : 'اليونيسف') || institution.$2 != null);
+  }).toList();
   final issueDate = ReportFormat.date(ReportFormat.localInstant(issuedAt));
 
   return pw.Directionality(
@@ -59,7 +63,7 @@ pw.Widget officialReportHeader({
                           ),
                           pw.SizedBox(height: 4),
                         ],
-                        pw.Text(name, textAlign: pw.TextAlign.center,
+                        pw.Text(name.isEmpty ? '—' : name, textAlign: pw.TextAlign.center,
                           style: pw.TextStyle(font: bold, fontSize: 9, color: ink)),
                       ]),
                     ),

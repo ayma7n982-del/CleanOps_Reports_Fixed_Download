@@ -99,6 +99,8 @@ class WorkReportSummary {
             'id',
             'workerId',
             'workerName',
+            'workerRole',
+            'role',
             'name',
             'status',
             'leaveType',

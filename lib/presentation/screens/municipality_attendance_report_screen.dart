@@ -1,4 +1,5 @@
 import '../../core/services/official_report_footer.dart';
+import '../../core/services/attendance_report_display.dart';
 import '../../core/services/official_report_header.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -116,6 +117,8 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
 
   @override
   Widget build(BuildContext context) {
+    final english = !context.watch<LocaleController>().isArabic;
+    String t(String ar, String en) => english ? en : ar;
     final actor = context.watch<AuthService>().currentUser;
     final operations = context.watch<DataService>().operations;
     final end = start.add(const Duration(days: 19));
@@ -139,10 +142,10 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
     final missingGroups = roster.length - groups.values.fold<int>(0, (sum, people) => sum + people.length);
     final ready = actor?.role == 'municipality_coordinator' && attendanceLoaded && !loading && loadError == null &&
         roster.isNotEmpty && groups.isNotEmpty && missingNames == 0 && missingGroups == 0 && entries.isNotEmpty;
-    return Directionality(textDirection: ui.TextDirection.rtl, child: Scaffold(
-      appBar: AppBar(title: const AppText('حضور وغياب البلدية - 20 يومًا')),
+    return Directionality(textDirection: english ? ui.TextDirection.ltr : ui.TextDirection.rtl, child: Scaffold(
+      appBar: AppBar(title: Text(t('حضور وغياب البلدية - 20 يومًا', 'Municipality Attendance — 20 days'))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('ملخص البلدية ثم كشف مستقل لكل مجموعة، يشمل المشرفين والعمال بأسمائهم المسجلة.'),
+        Text(t('ملخص البلدية ثم كشف مستقل لكل مجموعة، يشمل المشرفين والعمال بأسمائهم المسجلة.', 'Municipality totals followed by each group\'s attendance records.')),
         const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: busy ? null : () async {
@@ -154,46 +157,48 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
           label: Text('${_day(start)} — ${_day(end)}'),
         ),
         const SizedBox(height: 12),
-        Text('المجموعات: ${groups.length} • الأفراد: ${roster.length} • تسجيلات الفترة: ${entries.length}'),
+        Text('${t('المجموعات', 'Groups')}: ${groups.length} • ${t('الأفراد', 'Personnel')}: ${roster.length} • ${t('تسجيلات الفترة', 'Entries in period')}: ${entries.length}'),
         if (loading) const LinearProgressIndicator(),
-        if (loadError != null) Text(loadError!, style: const TextStyle(color: Colors.red)),
-        if (!loading && loadError == null && roster.isEmpty) const Text('لا توجد أسماء مسجلة لهذه البلدية.'),
-        if (missingNames > 0) Text('يوجد $missingNames فردًا بلا اسم فعلي أو باسم تجريبي. أكمل الأسماء قبل التصدير.'),
-        if (missingGroups > 0) Text('يوجد $missingGroups فردًا بلا مجموعة. أكمل المجموعة قبل التصدير.'),
-        if (!loading && roster.isNotEmpty && entries.isEmpty) const Text('لا توجد سجلات حضور في الفترة المختارة.'),
+        if (loadError != null) Text(switch (loadError!) { 'هذا التقرير متاح لمنسق البلدية فقط.' => t('هذا التقرير متاح لمنسق البلدية فقط.', 'This report is available to the municipality coordinator.'), 'تعذر الاتصال بقاعدة بيانات الأسماء.' => t('تعذر الاتصال بقاعدة بيانات الأسماء.', 'Unable to connect to the roster database.'), 'تعذر تحميل الأسماء أو سجلات الحضور كاملة. تحقق من الاتصال والصلاحية ثم أعد المحاولة.' => t('تعذر تحميل الأسماء أو سجلات الحضور كاملة. تحقق من الاتصال والصلاحية ثم أعد المحاولة.', 'Unable to load the complete roster or attendance. Check your connection and access, then try again.'), _ => loadError!, }, style: const TextStyle(color: Colors.red)),
+        if (!loading && loadError == null && roster.isEmpty) Text(t('لا توجد أسماء مسجلة لهذه البلدية.', 'No roster entries for this municipality.')),
+        if (missingNames > 0) Text(t('يوجد $missingNames فردًا بلا اسم فعلي أو باسم تجريبي. أكمل الأسماء قبل التصدير.', '$missingNames people have missing or placeholder names. Complete the names before export.')),
+        if (missingGroups > 0) Text(t('يوجد $missingGroups فردًا بلا مجموعة. أكمل المجموعة قبل التصدير.', '$missingGroups people have no group. Assign a group before export.')),
+        if (!loading && roster.isNotEmpty && entries.isEmpty) Text(t('لا توجد سجلات حضور في الفترة المختارة.', 'No attendance records in the selected period.')),
         TextButton.icon(onPressed: busy || loading ? null : _loadRoster,
-            icon: const Icon(Icons.refresh), label: const Text('تحديث الأسماء')),
-        FilledButton.icon(onPressed: !ready || busy ? null : () => _produce(groups, entries, preview: true),
-            icon: const Icon(Icons.preview), label: const Text('معاينة وطباعة PDF')),
-        FilledButton.tonalIcon(onPressed: !ready || busy ? null : () => _produce(groups, entries, preview: false),
-            icon: const Icon(Icons.picture_as_pdf), label: const Text('تصدير PDF')),
+            icon: const Icon(Icons.refresh), label: Text(t('تحديث الأسماء', 'Refresh roster'))),
+        FilledButton.icon(onPressed: !ready || busy ? null : () => _produce(groups, entries, preview: true, english: english),
+            icon: const Icon(Icons.preview), label: Text(t('معاينة وطباعة PDF', 'Preview and print PDF'))),
+        FilledButton.tonalIcon(onPressed: !ready || busy ? null : () => _produce(groups, entries, preview: false, english: english),
+            icon: const Icon(Icons.picture_as_pdf), label: Text(t('تصدير PDF', 'Export PDF'))),
       ]),
     ));
   }
 
   Future<void> _produce(Map<String, List<Map<String, dynamic>>> groups,
-      Map<String, String> entries, {required bool preview}) async {
+      Map<String, String> entries, {required bool preview, required bool english}) async {
     setState(() => busy = true);
     try {
-      final bytes = await _pdf(groups, entries);
+      final bytes = await _pdf(groups, entries, english: english);
       if (preview) {
         if (mounted) await Printing.layoutPdf(onLayout: (_) async => bytes);
       } else {
         final path = await savePdfBytes(bytes, 'municipality_attendance_${_day(start)}.pdf');
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(path == null ? 'تعذر حفظ PDF' : 'تم إنشاء PDF: $path')));
+            content: Text(path == null ? (english ? 'Unable to save the PDF.' : 'تعذر حفظ PDF') : (english ? 'PDF created: $path' : 'تم إنشاء PDF: $path'))));
       }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر إنشاء التقرير: $e')));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(english ? 'Unable to generate the report.' : 'تعذر إنشاء التقرير.')));
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
   Future<Uint8List> _pdf(Map<String, List<Map<String, dynamic>>> groups,
-      Map<String, String> entries) async {
+      Map<String, String> entries, {required bool english}) async {
+    String t(String ar, String en) => english ? en : ar;
     final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Regular.ttf'));
     final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'));
+    final symbols = pw.Font.ttf(await rootBundle.load('assets/fonts/ReportSymbols.ttf'));
     final prefs = await ReportBrandingStore.read(municipality: _value(roster.first, ['municipalityName', 'municipality']), council: _value(roster.first, ['councilName']));
     pw.ImageProvider? logo(String key) {
       try {
@@ -203,19 +208,19 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
     }
     final municipality = _value(roster.first, ['municipalityName', 'municipality']).isNotEmpty
         ? _value(roster.first, ['municipalityName', 'municipality'])
-        : prefs.getString('report_municipality_name') ?? 'البلدية';
+        : prefs.getString('report_municipality_name') ?? t('البلدية', 'Municipality');
     final council = _value(roster.first, ['councilName']).isNotEmpty
-        ? _value(roster.first, ['councilName']) : prefs.getString('report_council_name') ?? 'المجلس';
+        ? _value(roster.first, ['councilName']) : prefs.getString('report_council_name') ?? t('المجلس', 'Services Council');
     final cycle = _value(roster.first, ['cycleName', 'cycleId', 'cycle']).isNotEmpty
         ? _value(roster.first, ['cycleName', 'cycleId', 'cycle'])
-        : prefs.getString('report_project_name') ?? 'غير محددة';
+        : prefs.getString('report_project_name') ?? t('غير محددة', 'Unspecified');
     final logos = [logo('report_municipality_logo_base64'), logo('report_council_logo_base64'), logo('report_unicef_logo_base64')];
     final days = List.generate(20, (i) => start.add(Duration(days: i)));
     String mark(Map<String, dynamic> person, DateTime day) => entries['${person['id']}|${_day(day)}'] ?? '—';
     int count(List<Map<String, dynamic>> people, String kind) => people.fold(0,
         (sum, p) => sum + days.where((day) => mark(p, day) == kind).length);
     pw.Widget txt(String value, {bool strong = false, double size = 8, PdfColor color = PdfColors.blueGrey900}) =>
-        pw.Text(value, textDirection: pw.TextDirection.rtl,
+        pw.Text(value, textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl,
             style: pw.TextStyle(font: strong ? bold : regular, fontSize: size, color: color));
     pw.Widget cell(String value, {bool strong = false, PdfColor color = PdfColors.blueGrey900}) =>
         pw.Container(alignment: pw.Alignment.center, height: 28,
@@ -225,7 +230,7 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
         height: 38, alignment: pw.Alignment.center,
         color: day.weekday == DateTime.friday ? PdfColors.teal900 : PdfColors.teal700,
         child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
-          txt(weekdays[day.weekday - 1], strong: true, size: 6.1, color: PdfColors.white),
+          txt((english ? const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : weekdays)[day.weekday - 1], strong: true, size: 6.1, color: PdfColors.white),
           pw.SizedBox(height: 2),
           txt('${day.day}/${day.month}', strong: true, size: 7.4, color: PdfColors.white),
         ]));
@@ -245,26 +250,27 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
         _ => PdfColors.grey500,
       };
       return pw.Container(height: 28, alignment: pw.Alignment.center, color: background,
-          child: txt(value, size: 8, strong: value != '—', color: color));
+          child: txt(attendanceDisplayMark(value, english: english), size: 8, strong: value != '—', color: color));
     }
     final issuedAt = DateTime.now();
     pw.Widget heading(String title) => officialReportHeader(
-      regular: regular, bold: bold, title: title, issuedAt: issuedAt,
-      municipality: municipality, council: council,
+      regular: regular, bold: bold, title: title, issuedAt: issuedAt, english: english,
+      municipality: attendanceInstitutionName(municipality, english: english), council: attendanceInstitutionName(council, english: english),
         municipalityLogo: logos[0], councilLogo: logos[1], unicefLogo: logos[2],
-      details: ['الدورة: $cycle', 'الفترة: ${_day(start)} – ${_day(days.last)}'],
+      showAllInstitutionNames: true,
+      details: ['${t('الدورة', 'Cycle')}: ${attendanceCycleName(cycle, english: english)}', '${t('الفترة', 'Period')}: ${_day(start)} – ${_day(days.last)}'],
     );
     pw.Widget footer(pw.Context context) => officialReportFooter(context,
-      font: regular, note: 'ح: حضور  •  غ: غياب  •  إ: إجازة/إذن  •  م: مهمة  •  —: لا يوجد تسجيل');
+      font: regular, english: english, note: t('✓: حضور  •  x: غياب  •  إ: إجازة/إذن  •  م: مهمة  •  —: لا يوجد تسجيل', '✓: Present  •  x: Absent  •  L: Leave  •  D: Duty  •  —: No entry'));
     final doc = pw.Document();
     final sorted = groups.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
     final all = sorted.expand((e) => e.value).toList();
     doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a3.landscape,
-        margin: const pw.EdgeInsets.all(26), textDirection: pw.TextDirection.rtl,
-        theme: pw.ThemeData.withFont(base: regular, bold: bold),
-        header: (_) => heading('تقرير حضور وغياب البلدية'), footer: footer,
+        margin: const pw.EdgeInsets.all(26), textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl,
+        theme: pw.ThemeData.withFont(base: regular, bold: bold, fontFallback: [symbols]),
+        header: (_) => heading(t('تقرير حضور وغياب البلدية', 'Municipality Attendance Report')), footer: footer,
         build: (_) => [
-          pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Row(children: [
+          pw.Directionality(textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, child: pw.Row(children: [
             for (final metric in [
               ('المجموعات', '${sorted.length}'), ('الأفراد', '${all.length}'),
               ('حضور', '${count(all, 'ح')}'), ('غياب', '${count(all, 'غ')}'),
@@ -281,17 +287,17 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
             )),
           ])),
           pw.SizedBox(height: 18),
-          txt('ملخص المجموعات', strong: true, size: 12),
+          txt(t('ملخص المجموعات', 'Group totals'), strong: true, size: 12),
           pw.SizedBox(height: 8),
-          pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Table(
+          pw.Directionality(textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, child: pw.Table(
             border: pw.TableBorder.all(color: PdfColors.teal100, width: .5), children: [
               pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.teal700),
-                  children: [for (final h in ['المجموعة', 'المشرف', 'العمال', 'حضور', 'غياب', 'إجازة', 'مهمة', 'بدون تسجيل'])
+                  children: [for (final h in [t('المجموعة', 'Group'), t('المشرف', 'Supervisor'), t('العمال', 'Workers'), t('حضور', 'Present'), t('غياب', 'Absent'), t('إجازة', 'Leave'), t('مهمة', 'Duty'), t('بدون تسجيل', 'No entry')])
                     cell(h, strong: true, color: PdfColors.white)]),
               for (final group in sorted) pw.TableRow(children: [
                 cell(_value(group.value.first, ['groupName']).isNotEmpty
                     ? _value(group.value.first, ['groupName']) : group.key),
-                cell(group.value.where((p) => p['reportRole'] == 'group_supervisor').map(_name).join('، ')),
+                cell(group.value.where((p) => p['reportRole'] == 'group_supervisor').map((person) => attendancePersonName(_name(person), english: english, englishName: person['nameEn'])).join(english ? ', ' : '، ')),
                 cell('${group.value.where((p) => p['reportRole'] != 'group_supervisor').length}'),
                 for (final kind in ['ح', 'غ', 'إ', 'م', '—']) cell('${count(group.value, kind)}'),
               ]),
@@ -301,13 +307,13 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
               decoration: pw.BoxDecoration(color: PdfColors.teal50,
                   borderRadius: pw.BorderRadius.circular(8)),
               child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                txt('طريقة قراءة الكشف', strong: true, size: 10),
+                txt(t('طريقة قراءة الكشف', 'How to read the report'), strong: true, size: 10),
                 pw.SizedBox(height: 5),
-                txt('تُعرض أيام الفترة من اليمين إلى اليسار. اسم اليوم فوق التاريخ. تشير الشرطة إلى عدم وجود تسجيل، ولا تُحسب غيابًا.', size: 9),
+                txt(t('تُعرض أيام الفترة من اليمين إلى اليسار. اسم اليوم فوق التاريخ. تشير الشرطة إلى عدم وجود تسجيل، ولا تُحسب غيابًا.', 'Dates run from left to right with the weekday above each date. A dash indicates an unrecorded day.'), size: 9),
                 pw.SizedBox(height: 3),
-                txt('الصف المظلل للمشرف؛ وتعرض الصفحات التالية الأسماء المسجلة في كل مجموعة على حدة.', size: 9),
+                txt(t('الصف المظلل للمشرف؛ وتعرض الصفحات التالية الأسماء المسجلة في كل مجموعة على حدة.', 'Shaded rows identify supervisors. The following pages list the registered people in each group.'), size: 9),
               ])),
-          officialReportSignatures(font: bold, roles: const ['منسق البلدية', 'منسق مجلس الخدمات']),
+          officialReportSignatures(font: bold, english: english, roles: english ? const ['Group supervisor', 'Municipal coordinator', 'Services council coordinator', 'UNICEF director'] : attendanceSignatureRoles),
         ]));
     for (final group in sorted) {
       final people = [...group.value]..sort((a, b) {
@@ -316,37 +322,38 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
       });
       final name = _value(people.first, ['groupName']).isNotEmpty ? _value(people.first, ['groupName']) : group.key;
       doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a3.landscape,
-          margin: const pw.EdgeInsets.all(26), textDirection: pw.TextDirection.rtl,
-          theme: pw.ThemeData.withFont(base: regular, bold: bold),
-          header: (_) => heading('كشف المجموعة: $name'), footer: footer,
+          margin: const pw.EdgeInsets.all(26), textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl,
+          theme: pw.ThemeData.withFont(base: regular, bold: bold, fontFallback: [symbols]),
+          header: (_) => heading('${t('كشف المجموعة', 'Group report')}: $name'), footer: footer,
           build: (_) => [
-            pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Row(children: [
-              pw.Expanded(child: txt('المشرف: ${people.where((p) => p['reportRole'] == 'group_supervisor').map(_name).join('، ')}', strong: true, size: 10)),
-              txt('${people.where((p) => p['reportRole'] != 'group_supervisor').length} عاملًا   |   20 يومًا', size: 9),
+            pw.Directionality(textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, child: pw.Row(children: [
+              pw.Expanded(child: txt('${t('المشرف', 'Supervisor')}: ${people.where((p) => p['reportRole'] == 'group_supervisor').map((person) => attendancePersonName(_name(person), english: english, englishName: person['nameEn'])).join(english ? ', ' : '، ')}', strong: true, size: 10)),
+              txt('${people.where((p) => p['reportRole'] != 'group_supervisor').length} ${t('عاملًا   |   20 يومًا','workers   |   20 days')}', size: 9),
             ])),
             pw.SizedBox(height: 9),
-            pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Table(
+            pw.Directionality(textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, child: pw.Table(
               border: pw.TableBorder.all(color: PdfColors.teal100, width: .5),
               columnWidths: {0: const pw.FixedColumnWidth(28), 1: const pw.FixedColumnWidth(160),
                 2: const pw.FixedColumnWidth(52), for (var i = 3; i < 23; i++) i: const pw.FixedColumnWidth(34),
                 for (var i = 23; i < 28; i++) i: const pw.FixedColumnWidth(40)},
               children: [
                 pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.teal700), children: [
-                  for (final h in ['#', 'الاسم', 'الصفة']) cell(h, strong: true, color: PdfColors.white),
+                  for (final h in ['#', t('الاسم', 'Name'), t('الصفة', 'Role')]) cell(h, strong: true, color: PdfColors.white),
                   for (final day in days) dayHeading(day),
-                  for (final h in ['حضور', 'غياب', 'إجازة', 'مهمة', 'بدون']) cell(h, strong: true, color: PdfColors.white),
+                  for (final h in [t('حضور', 'Present'), t('غياب', 'Absent'), t('إجازة', 'Leave'), t('مهمة', 'Duty'), t('بدون', 'No entry')]) cell(h, strong: true, color: PdfColors.white),
                 ]),
                 for (var i = 0; i < people.length; i++) pw.TableRow(
                   decoration: pw.BoxDecoration(color: people[i]['reportRole'] == 'group_supervisor'
                       ? PdfColors.teal50 : PdfColors.white), children: [
-                    cell('${i + 1}'), cell(_name(people[i]), strong: true),
-                    cell(people[i]['reportRole'] == 'group_supervisor' ? 'مشرف' : 'عامل'),
+                    cell('${i + 1}'), cell(attendancePersonName(_name(people[i]), english: english, englishName: people[i]['nameEn']), strong: true,
+                      color: people[i]['reportRole'] == 'group_supervisor' ? PdfColors.teal800 : PdfColors.blueGrey900),
+                    cell(attendanceRoleLabel(people[i]['reportRole'], english: english)),
                     for (final day in days) attendanceCell(mark(people[i], day), day),
                     for (final kind in ['ح', 'غ', 'إ', 'م', '—'])
                       cell('${days.where((day) => mark(people[i], day) == kind).length}'),
                   ]),
               ])),
-            officialReportSignatures(font: bold, roles: attendanceSignatureRoles),
+            officialReportSignatures(font: bold, english: english, roles: english ? const ['Group supervisor', 'Municipal coordinator', 'Services council coordinator', 'UNICEF director'] : attendanceSignatureRoles),
           ]));
     }
     return Uint8List.fromList(await doc.save());

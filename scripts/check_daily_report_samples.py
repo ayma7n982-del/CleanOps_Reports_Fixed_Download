@@ -15,6 +15,15 @@ for name in ['group_long','group_empty','group_draft','group_corrupt','municipal
         if not page.strip():
             continue
         assert 'CleanOps' not in page
+    first_page = (root / f'{name}.txt').read_text().split('\f', 1)[0]
+    header_text = ''.join(
+        c for c in unicodedata.normalize('NFKC', first_page)
+        if unicodedata.category(c) != 'Cf'
+    )
+    for label in ['اليونيسف', 'الدورة', 'كارو']:
+        assert label in header_text, f'Missing institutional header label {label} in {name}'
+    if name in ['group_empty', 'group_draft', 'municipality']:
+        assert '20261203-000001' not in first_page, f'Unexpected official number in {name}'
 print('All sample reports preserve their final paragraphs and file-size limits.')
 
 # With no logos in synthetic samples, any image on a page is a field photo.

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'daily_report_data.dart';
+import 'attendance_report_display.dart';
 import 'daily_work_report_photo.dart';
 import 'official_report_footer.dart';
 import 'official_report_header.dart';
@@ -17,6 +19,9 @@ import 'work_report_summary.dart';
 /// Official exports use saved values. Drafts are visibly marked on every page.
 class DailyWorkReportPdf {
   const DailyWorkReportPdf._();
+
+  static const _projectTitle = 'تشغيل عمال جمع نفايات و عمال نظافة مع عربة كارو';
+  static const _councilTitle = 'مجلس الخدمات المشترك لإدارة النفايات الصلبة';
   static Future<Uint8List> build(
     Map<String, dynamic> report, {
     DailyWorkReportPhoto? fieldPhoto,
@@ -142,6 +147,17 @@ class DailyWorkReportPdf {
     final council = value('councilName').isNotEmpty
         ? value('councilName')
         : prefs.getString('report_council_name') ?? '';
+    final cycleNames = rows
+        .map((row) => WorkReportSummary.text(row['cycleName']))
+        .toSet();
+    final String cycle;
+    if (cycleNames.contains('') || cycleNames.isEmpty) {
+      cycle = '—';
+    } else if (cycleNames.length == 1) {
+      cycle = cycleNames.single;
+    } else {
+      cycle = 'دورات متعددة';
+    }
     final source = DailyReportData.snapshot(report);
     final warnings = <String>{...DailyReportData.issues(report)};
     if (municipalityReport) {
@@ -179,12 +195,18 @@ class DailyWorkReportPdf {
         lineSpacing: 3,
       ),
     );
+    const green = PdfColor.fromInt(0xFF126354);
+    const grid = PdfColor.fromInt(0xFFD3E2DF);
+    const panel = PdfColor.fromInt(0xFFF0F6F4);
     pw.Widget title(String v) => pw.Container(
       width: double.infinity,
-      margin: const pw.EdgeInsets.only(top: 12, bottom: 7),
-      padding: const pw.EdgeInsets.all(7),
-      color: PdfColors.teal50,
-      child: text(v, strong: true, size: 11, color: PdfColors.teal800),
+      margin: const pw.EdgeInsets.only(top: 9, bottom: 5),
+      padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: const pw.BoxDecoration(
+        color: panel,
+        border: pw.Border(bottom: pw.BorderSide(color: grid, width: .5)),
+      ),
+      child: text(v, strong: true, size: 10, color: green),
     );
     List<pw.Widget> section(String heading, List<(String, String)> fields) {
       final populated = fields.where((f) => f.$2.trim().isNotEmpty).toList();
@@ -207,31 +229,46 @@ class DailyWorkReportPdf {
         .where((v) => v.isNotEmpty)
         .toSet()
         .join('\n\n');
-    pw.Widget cell(String v, {bool heading = false}) => pw.Padding(
-      padding: const pw.EdgeInsets.all(5),
-      child: text(v, size: 8, strong: heading),
+    pw.Widget cell(String v, {bool heading = false, bool supervisor = false}) => pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+      child: text(v, size: 8, strong: heading || supervisor,
+        color: heading ? PdfColors.white : supervisor ? PdfColors.teal800 : const PdfColor.fromInt(0xFF182D3E)),
     );
-    pw.Widget table(List<String> headings, List<List<String>> values) =>
+    pw.Widget table(List<String> headings, List<List<String>> values, {
+      Set<int> supervisorRows = const {},
+    }) =>
         pw.Table(
           defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
-          border: pw.TableBorder.all(color: PdfColors.teal100, width: .5),
+          border: pw.TableBorder.all(color: grid, width: .5),
           children: [
             pw.TableRow(
               repeat: true,
-              decoration: const pw.BoxDecoration(color: PdfColors.teal50),
+              decoration: const pw.BoxDecoration(color: green),
               children: headings.reversed
                   .map((v) => cell(v, heading: true))
                   .toList(),
             ),
-            for (final row in values)
-              pw.TableRow(children: row.reversed.map((v) => cell(v)).toList()),
+            for (var i = 0; i < values.length; i++)
+              pw.TableRow(
+                decoration: pw.BoxDecoration(
+                  color: i.isOdd ? panel : PdfColors.white,
+                ),
+                children: [
+                  for (var col = values[i].length - 1; col >= 0; col--)
+                    cell(values[i][col], supervisor: col == 0 && supervisorRows.contains(i)),
+                ],
+              ),
           ],
         );
     pw.Widget metric(String name, num? n) => pw.Expanded(
       child: pw.Container(
-        padding: const pw.EdgeInsets.all(9),
-        margin: const pw.EdgeInsets.only(left: 5),
-        color: PdfColors.teal50,
+        padding: const pw.EdgeInsets.all(7),
+        margin: const pw.EdgeInsets.symmetric(horizontal: 2),
+        decoration: pw.BoxDecoration(
+          color: panel,
+          border: pw.Border.all(color: grid, width: .5),
+          borderRadius: pw.BorderRadius.circular(4),
+        ),
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
@@ -254,12 +291,43 @@ class DailyWorkReportPdf {
     final leaves = leaveCounts.any((n) => n == null)
         ? null
         : leaveCounts.fold<int>(0, (n, v) => n + v!);
+    pw.Widget attendanceRing(double share) {
+      final radians = 2 * math.pi * share - math.pi / 2;
+      final endX = (30 + 24 * math.cos(radians)).toStringAsFixed(3);
+      final endY = (30 + 24 * math.sin(radians)).toStringAsFixed(3);
+      final largeArc = share > .5 ? 1 : 0;
+      final arc = share >= 1
+          ? '<circle cx="30" cy="30" r="24" fill="none" stroke="#126354" stroke-width="7"/>'
+          : share <= 0
+          ? ''
+          : '<path d="M30 6 A24 24 0 $largeArc 1 $endX $endY" '
+            'fill="none" stroke="#126354" stroke-width="7"/>';
+      return pw.Stack(
+        alignment: pw.Alignment.center,
+        children: [
+          pw.SvgImage(
+            width: 60,
+            height: 60,
+            svg: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" '
+                'viewBox="0 0 60 60"><circle cx="30" cy="30" r="24" fill="none" '
+                'stroke="#D3E2DF" stroke-width="7"/>$arc</svg>',
+          ),
+          pw.Text(
+            RatioMath.display(share * 100),
+            textDirection: pw.TextDirection.ltr,
+            style: pw.TextStyle(font: bold, fontSize: 10, color: green),
+          ),
+        ],
+      );
+    }
+
     pw.Widget distribution(
       String heading,
       List<int?> values,
       List<String> labels,
-      String basis,
-    ) {
+      String basis, {
+      bool circular = false,
+    }) {
       final known =
           values.every((v) => v != null) &&
           (municipalityReport
@@ -277,7 +345,9 @@ class DailyWorkReportPdf {
           children: [
             text(heading, strong: true),
             pw.SizedBox(height: 4),
-            if (total > 0)
+            if (circular && total > 0)
+              pw.Center(child: attendanceRing(values.first! / total))
+            else if (total > 0)
               pw.Row(
                 children: [
                   for (var i = 0; i < values.length; i++)
@@ -327,17 +397,20 @@ class DailyWorkReportPdf {
     }
 
     const statuses = {
-      'present': 'حاضر',
-      'absent': 'غائب',
+      'present': attendancePresentMark,
+      'حضور': attendancePresentMark,
+      'absent': attendanceAbsentMark,
+      'غياب': attendanceAbsentMark,
       'sick_leave': 'إجازة مرضية',
       'permission': 'إجازة خاصة',
       'special_leave': 'إجازة خاصة',
       'leave': 'إجازة',
-      'excused_absence': 'غياب بعذر',
-      'unexcused_absence': 'غياب دون عذر',
+      'excused_absence': '$attendanceAbsentMark بعذر',
+      'unexcused_absence': '$attendanceAbsentMark دون عذر',
       'external_task': 'مهمة خارجية',
     };
-    final attendance = source['attendanceRows'];
+    final rawAttendance = source['attendanceRows'];
+    final attendance = rawAttendance is List ? rawAttendance.whereType<Map>().toList() : const <Map>[];
     final issuedAt =
         DailyReportData.date(report['approvedAt']) ??
         DailyReportData.date(report['submittedAt']) ??
@@ -357,22 +430,6 @@ class DailyWorkReportPdf {
               bold: bold,
               fontFallback: [symbols],
             ),
-            buildForeground: draft
-                ? (_) => pw.Center(
-                    child: pw.Transform.rotate(
-                      angle: -.5,
-                      child: pw.Opacity(
-                        opacity: .16,
-                        child: text(
-                          'مسودة — غير معتمد',
-                          size: 42,
-                          strong: true,
-                          color: PdfColors.teal800,
-                        ),
-                      ),
-                    ),
-                  )
-                : null,
           ),
           header: (_) => officialReportHeader(
             regular: regular,
@@ -382,39 +439,38 @@ class DailyWorkReportPdf {
                 : 'تقرير الأعمال اليومي للمجموعة',
             issuedAt: issuedAt,
             municipality: municipality,
-            council: council,
+            council: council.isEmpty ? _councilTitle : council,
+            showAllInstitutionNames: true,
             municipalityLogo: logo('report_municipality_logo_base64'),
             councilLogo: logo('report_council_logo_base64'),
             unicefLogo: logo('report_unicef_logo_base64'),
             reportNumber: draft ? '' : number,
-            details: ['${ReportFormat.weekday(day)} ${ReportFormat.date(day)}'],
+            details: [
+              _projectTitle,
+              'الدورة: $cycle',
+              'تاريخ العمل: ${ReportFormat.weekday(day)} ${ReportFormat.date(day)}',
+              if (draft)
+                'مسودة'
+              else if (municipalityReport)
+                'مجمّع من تقارير معتمدة'
+              else
+                'معتمد',
+            ],
           ),
           footer: (context) => officialReportFooter(
             context,
             font: regular,
-            note: '${draft ? 'مسودة — غير معتمد • ' : ''}التوقيت: Asia/Hebron',
           ),
           build: (_) => [
             if (!municipalityReport) ...[
               table(
-                ['المجموعة', 'الوردية', 'الدورة'],
+                ['المجموعة', 'الوردية', 'معد التقرير'],
                 [
                   [
                     value('groupName'),
                     value('shift'),
-                    value('cycleName'),
-                  ].map((v) => v.isEmpty ? 'غير مسجل' : v).toList(),
-                ],
-              ),
-              pw.SizedBox(height: 6),
-              table(
-                ['معد التقرير', 'البلدية', 'الحالة'],
-                [
-                  [
                     value('reporterName'),
-                    municipality,
-                    DailyReportData.approved(report) ? 'معتمد' : 'غير معتمد',
-                  ].map((v) => v.isEmpty ? 'غير مسجل' : v).toList(),
+                  ].map((v) => v.isEmpty ? '—' : v).toList(),
                 ],
               ),
             ] else ...[
@@ -440,7 +496,11 @@ class DailyWorkReportPdf {
               pw.SizedBox(height: 5),
               text(warning, size: 8, color: PdfColors.orange800),
             ],
-            distribution(
+            pw.NewPage(freeSpace: 150),
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Expanded(child: distribution(
               'توزيع الحضور المسجل',
               [
                 DailyReportData.count(report['attendance']),
@@ -449,8 +509,10 @@ class DailyWorkReportPdf {
               ],
               ['حضور', 'غياب', 'إجازات وأسباب أخرى'],
               'المقام: الحضور + الغياب + الإجازات والأسباب الأخرى؛ فئات منفصلة. الأيام غير المسجلة خارج المقام.',
-            ),
-            distribution(
+              circular: true,
+                )),
+                pw.SizedBox(width: 8),
+                pw.Expanded(child: distribution(
               'حالة النقلات',
               [
                 DailyReportData.count(report['trips']),
@@ -459,6 +521,8 @@ class DailyWorkReportPdf {
               ],
               ['مكتملة', 'جارية', 'ملغاة'],
               'المقام: النقلات المكتملة والجارية والملغاة المحفوظة.',
+                )),
+              ],
             ),
             if (municipalityReport) ...[
               pw.NewPage(freeSpace: 100),
@@ -478,48 +542,54 @@ class DailyWorkReportPdf {
                     ],
                 ],
               ),
-            ] else if (attendance is List && attendance.isNotEmpty) ...[
+            ] else if (attendance.isNotEmpty) ...[
               pw.NewPage(freeSpace: 100),
               title('كشف الحضور'),
               table(
-                ['اسم العامل', 'الحالة', 'الحضور', 'الانصراف', 'ملاحظة'],
+                ['الاسم', 'الصفة', 'الحالة', 'وقت الحضور', 'الانصراف', 'ملاحظة'],
                 [
-                  for (final row in attendance.whereType<Map>())
+                  for (final row in attendance)
                     [
                       '${row['workerName'] ?? row['name'] ?? 'غير مسجل'}',
+                      attendanceRoleLabel(row['workerRole'] ?? row['role']),
                       statuses['${row['status']}'] ?? 'غير مسجل',
                       time(row['checkInAt'] ?? row['checkInTime']),
                       time(row['checkOutAt'] ?? row['checkOutTime']),
                       '${row['notes'] ?? '—'}',
                     ],
                 ],
+                supervisorRows: {
+                  for (final (index, row) in attendance.indexed)
+                    if ((row['workerRole'] ?? row['role']) == 'group_supervisor') index,
+                },
               ),
             ] else if (!municipalityReport) ...[
               pw.SizedBox(height: 7),
               text('كشف الحضور التفصيلي غير محفوظ في هذا التقرير.', size: 8),
             ],
-            ...section('01 العمل المنفذ', [
+            ...section('العمل المنفذ', [
               ('المهام المنفذة / المخطط لها', combined('workTasks')),
               ('الأعمال المكتملة', combined('completedWork')),
             ]),
-            ...section('02 المواقع والوضع التشغيلي', [
+            ...section('المواقع والوضع التشغيلي', [
               ('مواقع العمل', combined('workLocations')),
               ('حالة الحاويات', combined('containerStatus')),
               ('حالة المكب', combined('landfillStatus')),
             ]),
-            ...section('03 العوائق والمقترحات', [
+            ...section('العوائق والمقترحات', [
               ('العوائق', combined('problems')),
               ('المقترحات', combined('suggestions')),
             ]),
-            pw.NewPage(freeSpace: prepared.isEmpty ? 100 : 300),
-            title('04 الصور الميدانية'),
-            if (prepared.isEmpty) text('لا توجد صور موثقة'),
-            for (var offset = 0; offset < prepared.length; offset += 2) ...[
-              pw.NewPage(freeSpace: 220),
+            if (prepared.isNotEmpty) ...[
+              pw.NewPage(freeSpace: 210),
+              title('الصور الميدانية'),
+            ],
+            for (var offset = 0; offset < prepared.length; offset += 3) ...[
+              if (offset > 0) pw.NewPage(freeSpace: 180),
               pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  for (final photo in prepared.skip(offset).take(2))
+                  for (final photo in prepared.skip(offset).take(3))
                     pw.Expanded(
                       child: pw.Padding(
                         padding: const pw.EdgeInsets.all(5),
@@ -527,12 +597,12 @@ class DailyWorkReportPdf {
                           children: [
                             pw.ClipRect(
                               child: pw.SizedBox(
-                                width: 240,
-                                height: 145,
+                                width: 165,
+                                height: 100,
                                 child: pw.Image(
                                   pw.MemoryImage(photo.bytes),
-                                  width: 240,
-                                  height: 145,
+                                  width: 165,
+                                  height: 100,
                                   fit: pw.BoxFit.cover,
                                 ),
                               ),
@@ -543,7 +613,7 @@ class DailyWorkReportPdf {
                         ),
                       ),
                     ),
-                  if (offset + 1 == prepared.length)
+                  for (var i = prepared.length - offset; i < 3; i++)
                     pw.Expanded(child: pw.SizedBox()),
                 ],
               ),
@@ -557,21 +627,7 @@ class DailyWorkReportPdf {
             pw.NewPage(freeSpace: 95),
             officialReportSignatures(
               font: bold,
-              roles: municipalityReport
-                  ? attendanceSignatureRoles.skip(1).toList()
-                  : attendanceSignatureRoles,
-              names: municipalityReport
-                  ? const []
-                  : [
-                      value('reporterName'),
-                      '',
-                      [
-                        value('approvedByName'),
-                        if (DailyReportData.date(report['approvedAt'])
-                            case final at?)
-                          ReportFormat.dateTime(at),
-                      ].where((v) => v.isNotEmpty).join(' • '),
-                    ],
+              roles: attendanceSignatureRoles,
             ),
           ],
         ),
