@@ -17,6 +17,7 @@ import '../../core/services/report_branding_store.dart';
 
 import '../../core/models/core_models.dart';
 import '../../core/localization.dart';
+import '../../core/services/attendance_report_display.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/data_service.dart';
 import '../../core/services/pdf_file_saver.dart';
