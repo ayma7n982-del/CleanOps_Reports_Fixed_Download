@@ -41,8 +41,10 @@ String attendanceCycleName(String name, {required bool english}) {
 const attendancePresentMark = '✓';
 const attendanceAbsentMark = 'x';
 
-String attendanceDisplayMark(String mark) => switch (mark) {
+String attendanceDisplayMark(String mark, {bool english = false}) => switch (mark) {
   'ح' => attendancePresentMark,
   'غ' => attendanceAbsentMark,
+  'إ' when english => 'L',
+  'م' when english => 'D',
   _ => mark,
 };
