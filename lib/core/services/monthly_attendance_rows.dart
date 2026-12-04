@@ -1,26 +1,26 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'work_report_summary.dart';
+import 'attendance_report_display.dart';
 
 class MonthlyAttendanceRows {
   final Map<String, String> labels = {};
   final Map<String, String> statuses = {};
+  final Map<String, String> roles = {};
 
   MonthlyAttendanceRows(
       List<Map<String, dynamic>> roster, List<Map<String, dynamic>> records) {
     String label(Object? name, Object? role) {
-      final suffix = role == 'worker'
-          ? ' (عامل)'
-          : role == 'group_supervisor'
-              ? ' (مشرف)'
-              : '';
+      final title = attendanceRoleLabel(role);
+      final suffix = title == '—' ? '' : ' ($title)';
       return "${name ?? 'غير محدد'}$suffix";
     }
 
     for (final person in roster) {
       final id = '${person['id'] ?? ''}'.trim();
-      if (id.isNotEmpty)
-        labels['worker:$id'] = label(person['name'] ?? person['username'] ?? id,
-            person['workerRole'] ?? person['role']);
+      if (id.isEmpty) continue;
+      final role = person['workerRole'] ?? person['role'];
+      if (role != null) roles['worker:$id'] = '$role';
+      labels['worker:$id'] = label(person['name'] ?? person['username'] ?? id, role);
     }
     var index = 0;
     for (final record in records) {
@@ -31,10 +31,10 @@ class MonthlyAttendanceRows {
       final id = workerId.isEmpty
           ? "record:${record['id'] ?? index}"
           : 'worker:$workerId';
-      labels.putIfAbsent(
-          id,
-          () => label(record['workerName'] ?? record['name'] ?? workerId,
-              record['workerRole']));
+      final role = record['workerRole'] ?? record['role'];
+      if (role != null) roles.putIfAbsent(id, () => '$role');
+      labels.putIfAbsent(id,
+          () => label(record['workerName'] ?? record['name'] ?? workerId, role));
       final key = '$id|${date.day}';
       final status = '${record['status'] ?? ''}';
       statuses.update(key, (old) => old == status ? old : 'conflict',

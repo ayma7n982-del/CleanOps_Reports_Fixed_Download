@@ -1,4 +1,5 @@
 import '../../core/services/official_report_footer.dart';
+import '../../core/services/attendance_report_display.dart';
 import '../../core/services/official_report_header.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -48,7 +49,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
     if (actor == null || Firebase.apps.isEmpty) return;
     try {
       final people = <Map<String, dynamic>>[];
-      for (final role in ['group_supervisor', 'worker']) {
+      for (final role in ['group_supervisor', 'worker', 'worker_with_cart']) {
         Query<Map<String, dynamic>> query = FirebaseFirestore.instance
             .collection('users').where('role', isEqualTo: role).limit(1500);
         if (actor.role == 'municipality_coordinator') {
@@ -250,6 +251,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
   }) async {
     final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Regular.ttf'));
     final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'));
+    final symbols = pw.Font.ttf(await rootBundle.load('assets/fonts/ReportSymbols.ttf'));
     final prefs = await ReportBrandingStore.read(municipality: municipality, council: council, project: cycle);
     pw.ImageProvider? logo(String key) {
       try {
@@ -325,7 +327,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
 
     pw.Widget statusCell(String value) {
       final color = value == 'غ' ? PdfColors.red800 : value == '—' ? muted : ink;
-      if (!weekly) return cell(value, color: color);
+      if (!weekly) return cell(attendanceDisplayMark(value), color: color);
       final fill = switch (value) {
         'ح' => PdfColors.green50,
         'غ' => PdfColors.red50,
@@ -333,7 +335,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
         'م' => PdfColors.blue50,
         _ => null,
       };
-      return pw.Container(color: fill, child: cell(value, color: color));
+      return pw.Container(color: fill, child: cell(attendanceDisplayMark(value), color: color));
     }
 
     final attendance = [
@@ -344,7 +346,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
     // Keep the logical row in reading order and reverse it with its widths.
     final widths = <pw.TableColumnWidth>[
       const pw.FixedColumnWidth(nameWidth),
-      if (!weekly) const pw.FixedColumnWidth(50),
+      const pw.FixedColumnWidth(65),
       for (final _ in days) const pw.FlexColumnWidth(),
       const pw.FixedColumnWidth(76),
       if (!weekly) for (var i = 0; i < 3; i++) const pw.FixedColumnWidth(40),
@@ -355,21 +357,23 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
       pageFormat: weekly ? PdfPageFormat.a4.landscape : PdfPageFormat.a3.landscape,
       margin: pw.EdgeInsets.all(margin),
       textDirection: pw.TextDirection.rtl,
-      theme: pw.ThemeData.withFont(base: regular, bold: bold),
+      theme: pw.ThemeData.withFont(base: regular, bold: bold, fontFallback: [symbols]),
       header: (_) => officialReportHeader(
         regular: regular, bold: bold,
         title: weekly ? 'التقرير الأسبوعي للحضور والانصراف' : 'تقرير حضور وغياب المجموعة',
         issuedAt: issuedAt,
         municipality: municipalityLabel, council: councilLabel,
         municipalityLogo: municipalityLogo, councilLogo: councilLogo, unicefLogo: unicefLogo,
-        details: [
+        showAllInstitutionNames: true,
+      details: [
           'المجموعة: $group', 'الدورة: $cycleLabel',
           'الفترة: ${fullDate.format(days.first)} – ${fullDate.format(days.last)}',
         ],
       ),
       footer: (context) => officialReportFooter(context, font: regular,
-        note: 'ح: حضور  •  غ: غياب  •  إ: إجازة/إذن  •  م: مهمة  •  —: لا يوجد تسجيل'),
+        note: '✓: حضور  •  x: غياب  •  إ: إجازة/إذن  •  م: مهمة  •  —: لا يوجد تسجيل'),
       build: (_) => [
+        cell('إجمالي الحضور: ${attendance.expand((row) => row).where((v) => v == 'ح').length}   |   إجمالي الغياب: ${attendance.expand((row) => row).where((v) => v == 'غ').length}', heading: false),
         if (weekly) ...[
           pw.NewPage(freeSpace: 85),
           pw.Container(
@@ -391,7 +395,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
               decoration: pw.BoxDecoration(color: weekly ? green : headerFill),
               children: <pw.Widget>[
                 cell(weekly ? 'اسم العامل' : 'الاسم', heading: true, name: true),
-                if (!weekly) cell('الصفة', heading: true),
+                cell('الصفة', heading: true),
                 for (final day in days) dayHeading(day),
                 cell('مجموع الحضور', heading: true),
                 if (!weekly)
@@ -402,10 +406,10 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
               pw.TableRow(
                 decoration: pw.BoxDecoration(color: i.isOdd ? alternateFill : PdfColors.white),
                 children: <pw.Widget>[
-                  cell(_name(persons[i].value), name: true),
-                  if (!weekly)
-                    cell((persons[i].value['role'] ?? persons[i].value['workerRole']) ==
-                        'group_supervisor' ? 'مشرف' : 'عامل'),
+                  cell(_name(persons[i].value), name: true,
+                    color: (persons[i].value['role'] ?? persons[i].value['workerRole']) ==
+                        'group_supervisor' ? PdfColors.teal800 : ink),
+                  cell(attendanceRoleLabel(persons[i].value['role'] ?? persons[i].value['workerRole'])),
                   for (final value in attendance[i]) statusCell(value),
                   cell('${attendance[i].where((value) => value == 'ح').length}'),
                   if (!weekly) ...[

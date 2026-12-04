@@ -18,7 +18,7 @@ void main() {
           {
             'id': '$group-$person',
             'name': person == 0 ? 'مشرف تجريبي $group' : 'عامل تجريبي $group-$person',
-            'role': person == 0 ? 'group_supervisor' : 'worker',
+            'role': person == 0 ? 'group_supervisor' : person <= 2 ? 'worker_with_cart' : 'worker',
             'municipalityName': 'بلدية بني سهيلا',
             'councilName': 'مجلس الخدمات المشترك',
             'cycleName': 'دورة تجريبية 2027',

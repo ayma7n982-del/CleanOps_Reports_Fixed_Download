@@ -47,7 +47,7 @@ class _AttendanceCounts {
 class _GroupSummary {
   _GroupSummary(this.name);
   final String name;
-  int workers = 0, supervisors = 0;
+  int workers = 0, cartWorkers = 0, supervisors = 0;
   final Map<String, _AttendanceCounts> byDay = {};
   final _AttendanceCounts total = _AttendanceCounts();
 }
@@ -58,6 +58,7 @@ class _MunicipalitySummary {
   final Map<String, _GroupSummary> groups = {};
   final _AttendanceCounts total = _AttendanceCounts();
   int get workers => groups.values.fold(0, (sum, g) => sum + g.workers);
+  int get cartWorkers => groups.values.fold(0, (sum, g) => sum + g.cartWorkers);
   int get supervisors => groups.values.fold(0, (sum, g) => sum + g.supervisors);
 }
 
@@ -188,7 +189,10 @@ class _AllMunicipalitiesAttendanceReportScreenState
       final group = city.groups.putIfAbsent(groupId,
           () => _GroupSummary(_value(person, ['groupName'])));
       if (person['reportRole'] == 'group_supervisor') { group.supervisors++; }
-      else { group.workers++; }
+      else {
+        group.workers++;
+        if (person['reportRole'] == 'worker_with_cart') group.cartWorkers++;
+      }
       for (final day in days) {
         final key = _day(day);
         final kind = statuses['${person['id']}|$key'] ?? '—';
@@ -291,6 +295,7 @@ class _AllMunicipalitiesAttendanceReportScreenState
       regular: regular, bold: bold, title: title, issuedAt: issuedAt,
       municipality: 'البلديات', council: council,
         municipalityLogo: null, councilLogo: councilLogo, unicefLogo: unicefLogo,
+      showAllInstitutionNames: true,
       details: ['الدورة: $cycle', 'الفترة: ${_day(start)} – ${_day(days.last)}'],
     );
     pw.Widget footer(pw.Context context) => officialReportFooter(context,
@@ -325,12 +330,12 @@ class _AllMunicipalitiesAttendanceReportScreenState
             border: pw.TableBorder.all(color: PdfColors.teal100, width: .5),
             children: [
               pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.teal700),
-                  children: [for (final h in ['البلدية', 'المجموعات', 'العمال', 'المشرفون',
+                  children: [for (final h in ['البلدية', 'المجموعات', 'عامل', 'عامل بكارة', 'المشرفون',
                     'حضور', 'غياب', 'إجازة', 'مهمة', 'بدون تسجيل'])
                     cell(h, strong: true, color: PdfColors.white)]),
               for (final city in cities) pw.TableRow(children: [
                 cell(city.name, strong: true), cell('${city.groups.length}'),
-                cell('${city.workers}'), cell('${city.supervisors}'),
+                cell('${city.workers - city.cartWorkers}'), cell('${city.cartWorkers}'), cell('${city.supervisors}'),
                 cell('${city.total.present}'), cell('${city.total.absent}'),
                 cell('${city.total.leave}'), cell('${city.total.mission}'),
                 cell('${city.total.noEntry}'),
@@ -366,18 +371,20 @@ class _AllMunicipalitiesAttendanceReportScreenState
             pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Table(
               border: pw.TableBorder.all(color: PdfColors.teal100, width: .5),
               columnWidths: {0: const pw.FixedColumnWidth(150),
-                1: const pw.FixedColumnWidth(50), 2: const pw.FixedColumnWidth(50),
-                for (var i = 3; i < 23; i++) i: const pw.FixedColumnWidth(33),
-                for (var i = 23; i < 28; i++) i: const pw.FixedColumnWidth(44)},
+                1: const pw.FixedColumnWidth(45), 2: const pw.FixedColumnWidth(45),
+                3: const pw.FixedColumnWidth(45),
+                for (var i = 4; i < 24; i++) i: const pw.FixedColumnWidth(32),
+                for (var i = 24; i < 29; i++) i: const pw.FixedColumnWidth(42)},
               children: [
                 pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.teal700), children: [
-                  for (final h in ['المجموعة', 'عمال', 'مشرفون']) cell(h, strong: true, color: PdfColors.white, height: 38),
+                  for (final h in ['المجموعة', 'عامل', 'عامل بكارة', 'مشرفون']) cell(h, strong: true, color: PdfColors.white, height: 38),
                   for (final day in days) dayHeading(day),
                   for (final h in ['حضور', 'غياب', 'إجازة', 'مهمة', 'بدون'])
                     cell(h, strong: true, color: PdfColors.white, height: 38),
                 ]),
                 for (final group in groups) pw.TableRow(children: [
-                  cell(group.name, strong: true), cell('${group.workers}'), cell('${group.supervisors}'),
+                  cell(group.name, strong: true), cell('${group.workers - group.cartWorkers}'),
+                  cell('${group.cartWorkers}'), cell('${group.supervisors}'),
                   for (final day in days) cell(
                     '${group.byDay[_day(day)]?.present ?? 0}/${group.byDay[_day(day)]?.absent ?? 0}',
                     background: day.weekday == DateTime.friday ? PdfColors.teal50 : null),
@@ -395,7 +402,7 @@ class _AllMunicipalitiesAttendanceReportScreenState
                   pw.SizedBox(height: 5),
                   txt('تكتب الخانة حضور/غياب. تشمل إجماليات الحضور والغياب والإجازة والمهمة وعدم التسجيل العمال والمشرفين، ولا يظهر اسم أي فرد.', size: 9),
                 ])),
-            officialReportSignatures(font: bold, roles: const ['منسق البلدية', 'منسق مجلس الخدمات']),
+            officialReportSignatures(font: bold, roles: attendanceSignatureRoles),
           ]));
     }
     return Uint8List.fromList(await doc.save());

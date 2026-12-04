@@ -20,6 +20,7 @@ import '../../core/services/pdf_file_saver.dart';
 import '../widgets/app_design.dart';
 import 'cycle_manual_attendance_screen.dart';
 import '../../core/services/monthly_attendance_rows.dart';
+import '../../core/services/attendance_report_display.dart';
 
 /// Calendar-style attendance matrix. Rows are people; columns are calendar days.
 /// It uses real attendance operations already stored in the offline-first cache.
@@ -45,7 +46,7 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
     if (user == null || Firebase.apps.isEmpty) return;
     try {
       final collected = <Map<String, dynamic>>[];
-      for (final role in ['worker', 'group_supervisor']) {
+      for (final role in ['worker', 'worker_with_cart', 'group_supervisor']) {
         Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection('users').where('role', isEqualTo: role).limit(1500);
         if (user.role == 'municipality_coordinator') {
           query = query.where('municipalityCoordinatorId', isEqualTo: user.id);
@@ -257,6 +258,7 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
   Future<Uint8List> _pdfBytes(MonthlyAttendanceRows matrix, int daysInMonth) async {
     final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Regular.ttf'));
     final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'));
+    final symbols = pw.Font.ttf(await rootBundle.load('assets/fonts/ReportSymbols.ttf'));
     final english = exportLanguage == 'en';
     final wholeMonth = periodMode == 'month';
     final firstDay = periodMode == 'second' ? 16 : 1;
@@ -281,7 +283,8 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
     final widths = visualOrder<pw.TableColumnWidth>([
       const pw.FixedColumnWidth(144),
       for (final _ in days) const pw.FlexColumnWidth(),
-      const pw.FixedColumnWidth(52),
+      const pw.FixedColumnWidth(48),
+      const pw.FixedColumnWidth(48),
     ]);
 
     pw.Widget cell(String value, {
@@ -293,7 +296,7 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
       alignment: name ? (english ? pw.Alignment.centerLeft : pw.Alignment.centerRight) : pw.Alignment.center,
       padding: pw.EdgeInsets.symmetric(horizontal: name ? 6 : 2, vertical: 4),
       child: pw.Text(value, textAlign: name ? (english ? pw.TextAlign.left : pw.TextAlign.right) : pw.TextAlign.center,
-        style: pw.TextStyle(font: name && !heading ? regular : bold, fontSize: 9, color: color)),
+        style: pw.TextStyle(font: name && !heading && color == ink ? regular : bold, fontSize: 9, color: color)),
     );
 
     pw.Widget dayHeading(int day) => pw.Container(
@@ -309,6 +312,13 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
       ]),
     );
 
+    bool present(String? status) => const ['present', 'حضور', 'late', 'متأخر'].contains(status);
+    bool absent(String? status) => const ['absent', 'غياب', 'excused_absence', 'unexcused_absence'].contains(status);
+    int countDays(String id, bool Function(String?) matches) =>
+        days.where((day) => matches(matrix.statuses['$id|$day'])).length;
+    final ids = matrix.ids;
+    final totalPresent = ids.fold<int>(0, (total, id) => total + countDays(id, present));
+    final totalAbsent = ids.fold<int>(0, (total, id) => total + countDays(id, absent));
     final rows = [
       pw.TableRow(
         repeat: true,
@@ -317,20 +327,20 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
           cell(english ? 'Worker / Supervisor' : 'العامل / المشرف', name: true, heading: true),
           for (final day in days) dayHeading(day),
           cell(english ? 'Present days' : 'أيام الحضور', heading: true),
+          cell(english ? 'Absent days' : 'أيام الغياب', heading: true),
         ]),
       ),
       for (final (index, id) in matrix.ids.indexed)
         pw.TableRow(
           decoration: pw.BoxDecoration(color: index.isOdd ? alternateFill : PdfColors.white),
           children: visualOrder([
-            cell(matrix.labels[id] ?? id, name: true),
+            cell(matrix.labels[id] ?? id, name: true,
+              color: matrix.roles[id] == 'group_supervisor' ? PdfColors.teal800 : ink),
             for (final day in days)
-              cell(_pdfMark(matrix.statuses['$id|$day'], english),
+              cell(_pdfMark(matrix.statuses['$id|$day']),
                 color: _pdfColor(matrix.statuses['$id|$day'])),
-            cell('${days.where((day) {
-              final status = matrix.statuses['$id|$day'];
-              return status == 'present' || status == 'حضور';
-            }).length}'),
+            cell('${countDays(id, present)}'),
+            cell('${countDays(id, absent)}'),
           ]),
         ),
     ];
@@ -355,12 +365,13 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
     final projectName = prefs.getString('report_project_name') ?? '';
     final issuedAt = DateTime.now();
     final doc = pw.Document();
-    doc.addPage(pw.MultiPage(pageFormat: pageFormat, margin: const pw.EdgeInsets.all(margin), textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, theme: pw.ThemeData.withFont(base: regular, bold: bold), header: (_) => officialReportHeader(
+    doc.addPage(pw.MultiPage(pageFormat: pageFormat, margin: const pw.EdgeInsets.all(margin), textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, theme: pw.ThemeData.withFont(base: regular, bold: bold, fontFallback: [symbols]), header: (_) => officialReportHeader(
       regular: regular, bold: bold, title: english
           ? (wholeMonth ? 'Monthly Attendance Calendar' : 'Semi-Monthly Attendance Calendar')
           : (wholeMonth ? 'التقرير الشهري للحضور والانصراف' : 'تقرير الحضور والغياب لنصف شهر'),
       issuedAt: issuedAt, english: english,
       municipality: municipalityName, council: councilName,
+      showAllInstitutionNames: true,
         municipalityLogo: municipalityLogo, councilLogo: councilLogo, unicefLogo: unicefLogo,
       details: [
         if (projectName.isNotEmpty) '${english ? 'Cycle' : 'الدورة'}: $projectName',
@@ -369,14 +380,22 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
     ),
     footer: (context) => officialReportFooter(context, font: regular, english: english,
       note: english
-          ? 'P: Present  •  A: Absent  •  E: Excused  •  U: Unexcused  •  !: Conflict  •  —: No entry'
-          : 'ح: حضور  •  غ: غياب  •  ع: غياب بعذر  •  د: غياب دون عذر  •  !: تعارض  •  —: لا يوجد تسجيل'),
+          ? '✓: Present  •  x: Absent  •  !: Conflict  •  —: No entry'
+          : '✓: حضور  •  x: غياب  •  !: تعارض  •  —: لا يوجد تسجيل'),
     build: (_) => [
+      pw.Row(children: [
+        pw.Expanded(child: cell(english ? 'Total present: $totalPresent' : 'إجمالي الحضور: $totalPresent', heading: true, color: PdfColors.green800)),
+        pw.Expanded(child: cell(english ? 'Total absent: $totalAbsent' : 'إجمالي الغياب: $totalAbsent', heading: true, color: PdfColors.red800)),
+      ]),
       pw.Table(
         border: pw.TableBorder.all(color: grid, width: .45),
         columnWidths: {for (var i = 0; i < widths.length; i++) i: widths[i]},
         children: rows,
       ),
+      pw.NewPage(freeSpace: 70),
+      officialReportSignatures(font: bold, english: english, roles: english
+        ? const ['Group supervisor', 'Municipal coordinator', 'Services council coordinator', 'UNICEF director']
+        : attendanceSignatureRoles),
     ]));
     return Uint8List.fromList(await doc.save());
   }
@@ -402,15 +421,13 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
     const en = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
     return (arabic ? ar : en)[date.weekday - 1];
   }
-  String _pdfMark(String? status, bool english) => switch (status) {
-    'present' || 'حضور' => english ? 'P' : 'ح',
-    'absent' || 'غياب' => english ? 'A' : 'غ',
-    'excused_absence' => english ? 'E' : 'ع',
-    'unexcused_absence' => english ? 'U' : 'د',
+  String _pdfMark(String? status) => switch (status) {
+    'present' || 'حضور' || 'late' || 'متأخر' => attendancePresentMark,
+    'absent' || 'غياب' || 'excused_absence' || 'unexcused_absence' => attendanceAbsentMark,
     'conflict' => '!',
     _ => '—',
   };
-  PdfColor _pdfColor(String? s) { if (s == 'present' || s == 'حضور') return PdfColors.green700; if (s == 'absent' || s == 'غياب' || s == 'excused_absence' || s == 'unexcused_absence') return PdfColors.red700; return PdfColors.grey600; }
+  PdfColor _pdfColor(String? s) { if (_pdfMark(s) == attendancePresentMark) return PdfColors.green700; if (_pdfMark(s) == attendanceAbsentMark) return PdfColors.red700; return PdfColors.grey600; }
 
   Widget _legend(String text, Color color) => Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)), const SizedBox(width: 4), Text(text, style: const TextStyle(fontSize: 11))]);
   Color _statusColor(String? s) {
@@ -421,7 +438,7 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
   String _statusMark(String? s) {
     if (s == 'conflict') return '!';
     if (s == 'present' || s == 'حضور') return '✓';
-    if (s == 'absent' || s == 'غياب') return '×';
+    if (s == 'absent' || s == 'غياب') return attendanceAbsentMark;
     if (s == 'excused_absence') return 'م';
     if (s == 'unexcused_absence') return 'غ';
     return '—';
