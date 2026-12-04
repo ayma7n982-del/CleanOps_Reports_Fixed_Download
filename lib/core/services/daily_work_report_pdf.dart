@@ -7,6 +7,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'daily_report_data.dart';
+import 'attendance_report_display.dart';
 import 'daily_work_report_photo.dart';
 import 'official_report_footer.dart';
 import 'official_report_header.dart';
@@ -228,12 +229,14 @@ class DailyWorkReportPdf {
         .where((v) => v.isNotEmpty)
         .toSet()
         .join('\n\n');
-    pw.Widget cell(String v, {bool heading = false}) => pw.Padding(
+    pw.Widget cell(String v, {bool heading = false, bool supervisor = false}) => pw.Padding(
       padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-      child: text(v, size: 8, strong: heading,
-        color: heading ? PdfColors.white : const PdfColor.fromInt(0xFF182D3E)),
+      child: text(v, size: 8, strong: heading || supervisor,
+        color: heading ? PdfColors.white : supervisor ? PdfColors.teal800 : const PdfColor.fromInt(0xFF182D3E)),
     );
-    pw.Widget table(List<String> headings, List<List<String>> values) =>
+    pw.Widget table(List<String> headings, List<List<String>> values, {
+      Set<int> supervisorRows = const {},
+    }) =>
         pw.Table(
           defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
           border: pw.TableBorder.all(color: grid, width: .5),
@@ -250,7 +253,10 @@ class DailyWorkReportPdf {
                 decoration: pw.BoxDecoration(
                   color: i.isOdd ? panel : PdfColors.white,
                 ),
-                children: values[i].reversed.map((v) => cell(v)).toList(),
+                children: [
+                  for (var col = values[i].length - 1; col >= 0; col--)
+                    cell(values[i][col], supervisor: col == 0 && supervisorRows.contains(i)),
+                ],
               ),
           ],
         );
@@ -391,17 +397,20 @@ class DailyWorkReportPdf {
     }
 
     const statuses = {
-      'present': 'حاضر',
-      'absent': 'غائب',
+      'present': attendancePresentMark,
+      'حضور': attendancePresentMark,
+      'absent': attendanceAbsentMark,
+      'غياب': attendanceAbsentMark,
       'sick_leave': 'إجازة مرضية',
       'permission': 'إجازة خاصة',
       'special_leave': 'إجازة خاصة',
       'leave': 'إجازة',
-      'excused_absence': 'غياب بعذر',
-      'unexcused_absence': 'غياب دون عذر',
+      'excused_absence': '$attendanceAbsentMark بعذر',
+      'unexcused_absence': '$attendanceAbsentMark دون عذر',
       'external_task': 'مهمة خارجية',
     };
-    final attendance = source['attendanceRows'];
+    final rawAttendance = source['attendanceRows'];
+    final attendance = rawAttendance is List ? rawAttendance.whereType<Map>().toList() : const <Map>[];
     final issuedAt =
         DailyReportData.date(report['approvedAt']) ??
         DailyReportData.date(report['submittedAt']) ??
@@ -533,21 +542,26 @@ class DailyWorkReportPdf {
                     ],
                 ],
               ),
-            ] else if (attendance is List && attendance.isNotEmpty) ...[
+            ] else if (attendance.isNotEmpty) ...[
               pw.NewPage(freeSpace: 100),
               title('كشف الحضور'),
               table(
-                ['اسم العامل', 'الحالة', 'الحضور', 'الانصراف', 'ملاحظة'],
+                ['الاسم', 'الصفة', 'الحالة', 'وقت الحضور', 'الانصراف', 'ملاحظة'],
                 [
-                  for (final row in attendance.whereType<Map>())
+                  for (final row in attendance)
                     [
                       '${row['workerName'] ?? row['name'] ?? 'غير مسجل'}',
+                      attendanceRoleLabel(row['workerRole'] ?? row['role']),
                       statuses['${row['status']}'] ?? 'غير مسجل',
                       time(row['checkInAt'] ?? row['checkInTime']),
                       time(row['checkOutAt'] ?? row['checkOutTime']),
                       '${row['notes'] ?? '—'}',
                     ],
                 ],
+                supervisorRows: {
+                  for (final (index, row) in attendance.indexed)
+                    if ((row['workerRole'] ?? row['role']) == 'group_supervisor') index,
+                },
               ),
             ] else if (!municipalityReport) ...[
               pw.SizedBox(height: 7),
@@ -613,9 +627,7 @@ class DailyWorkReportPdf {
             pw.NewPage(freeSpace: 95),
             officialReportSignatures(
               font: bold,
-              roles: municipalityReport
-                  ? attendanceSignatureRoles.skip(1).toList()
-                  : attendanceSignatureRoles,
+              roles: attendanceSignatureRoles,
             ),
           ],
         ),

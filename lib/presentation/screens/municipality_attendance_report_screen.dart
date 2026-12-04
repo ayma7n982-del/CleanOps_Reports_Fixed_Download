@@ -1,4 +1,5 @@
 import '../../core/services/official_report_footer.dart';
+import '../../core/services/attendance_report_display.dart';
 import '../../core/services/official_report_header.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -194,6 +195,7 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
       Map<String, String> entries) async {
     final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Regular.ttf'));
     final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'));
+    final symbols = pw.Font.ttf(await rootBundle.load('assets/fonts/ReportSymbols.ttf'));
     final prefs = await ReportBrandingStore.read(municipality: _value(roster.first, ['municipalityName', 'municipality']), council: _value(roster.first, ['councilName']));
     pw.ImageProvider? logo(String key) {
       try {
@@ -245,23 +247,24 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
         _ => PdfColors.grey500,
       };
       return pw.Container(height: 28, alignment: pw.Alignment.center, color: background,
-          child: txt(value, size: 8, strong: value != '—', color: color));
+          child: txt(attendanceDisplayMark(value), size: 8, strong: value != '—', color: color));
     }
     final issuedAt = DateTime.now();
     pw.Widget heading(String title) => officialReportHeader(
       regular: regular, bold: bold, title: title, issuedAt: issuedAt,
       municipality: municipality, council: council,
         municipalityLogo: logos[0], councilLogo: logos[1], unicefLogo: logos[2],
+      showAllInstitutionNames: true,
       details: ['الدورة: $cycle', 'الفترة: ${_day(start)} – ${_day(days.last)}'],
     );
     pw.Widget footer(pw.Context context) => officialReportFooter(context,
-      font: regular, note: 'ح: حضور  •  غ: غياب  •  إ: إجازة/إذن  •  م: مهمة  •  —: لا يوجد تسجيل');
+      font: regular, note: '✓: حضور  •  x: غياب  •  إ: إجازة/إذن  •  م: مهمة  •  —: لا يوجد تسجيل');
     final doc = pw.Document();
     final sorted = groups.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
     final all = sorted.expand((e) => e.value).toList();
     doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a3.landscape,
         margin: const pw.EdgeInsets.all(26), textDirection: pw.TextDirection.rtl,
-        theme: pw.ThemeData.withFont(base: regular, bold: bold),
+        theme: pw.ThemeData.withFont(base: regular, bold: bold, fontFallback: [symbols]),
         header: (_) => heading('تقرير حضور وغياب البلدية'), footer: footer,
         build: (_) => [
           pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Row(children: [
@@ -307,7 +310,7 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
                 pw.SizedBox(height: 3),
                 txt('الصف المظلل للمشرف؛ وتعرض الصفحات التالية الأسماء المسجلة في كل مجموعة على حدة.', size: 9),
               ])),
-          officialReportSignatures(font: bold, roles: const ['منسق البلدية', 'منسق مجلس الخدمات']),
+          officialReportSignatures(font: bold, roles: attendanceSignatureRoles),
         ]));
     for (final group in sorted) {
       final people = [...group.value]..sort((a, b) {
@@ -317,7 +320,7 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
       final name = _value(people.first, ['groupName']).isNotEmpty ? _value(people.first, ['groupName']) : group.key;
       doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a3.landscape,
           margin: const pw.EdgeInsets.all(26), textDirection: pw.TextDirection.rtl,
-          theme: pw.ThemeData.withFont(base: regular, bold: bold),
+          theme: pw.ThemeData.withFont(base: regular, bold: bold, fontFallback: [symbols]),
           header: (_) => heading('كشف المجموعة: $name'), footer: footer,
           build: (_) => [
             pw.Directionality(textDirection: pw.TextDirection.rtl, child: pw.Row(children: [
@@ -339,8 +342,9 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
                 for (var i = 0; i < people.length; i++) pw.TableRow(
                   decoration: pw.BoxDecoration(color: people[i]['reportRole'] == 'group_supervisor'
                       ? PdfColors.teal50 : PdfColors.white), children: [
-                    cell('${i + 1}'), cell(_name(people[i]), strong: true),
-                    cell(people[i]['reportRole'] == 'group_supervisor' ? 'مشرف' : 'عامل'),
+                    cell('${i + 1}'), cell(_name(people[i]), strong: true,
+                      color: people[i]['reportRole'] == 'group_supervisor' ? PdfColors.teal800 : PdfColors.blueGrey900),
+                    cell(attendanceRoleLabel(people[i]['reportRole'])),
                     for (final day in days) attendanceCell(mark(people[i], day), day),
                     for (final kind in ['ح', 'غ', 'إ', 'م', '—'])
                       cell('${days.where((day) => mark(people[i], day) == kind).length}'),

@@ -33,7 +33,7 @@ pw.Widget officialReportFooter(
 }
 
 const attendanceSignatureRoles = [
-  'مشرف المجموعة', 'منسق البلدية', 'منسق مجلس الخدمات',
+  'مشرف المجموعة', 'منسق البلدية', 'منسق مجلس الخدمات', 'مدير اليونسيف',
 ];
 
 pw.Widget officialReportSignatures({
