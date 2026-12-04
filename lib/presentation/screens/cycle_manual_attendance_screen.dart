@@ -2,6 +2,8 @@ import '../widgets/recoverable_form.dart';
 import '../widgets/app_navigation_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/localization.dart';
+import '../../core/services/attendance_report_display.dart';
 import '../../core/services/data_service.dart';
 
 /// Manual attendance entry for cycles of arbitrary length (including 60+ days).
@@ -43,9 +45,11 @@ class _CycleManualAttendanceScreenState extends State<CycleManualAttendanceScree
   int get dayCount => DateTime.utc(end.year, end.month, end.day)
       .difference(DateTime.utc(start.year, start.month, start.day)).inDays + 1;
 
+  String _text(String ar, String en) => context.read<LocaleController>().isArabic ? ar : en;
+
   Future<void> _pick(bool beginning) async {
     if (edits.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('احفظ مدخلات الحضور الحالية قبل تغيير فترة الدورة.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_text('احفظ مدخلات الحضور الحالية قبل تغيير فترة الدورة.', 'Save attendance entries before changing the cycle dates.'))));
       return;
     }
     final d = await showDatePicker(context: context, initialDate: beginning ? start : end,
@@ -99,9 +103,9 @@ class _CycleManualAttendanceScreenState extends State<CycleManualAttendanceScree
       setState(() => edits.clear());
       await clearFormDraft();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تمت إضافة المدخلات إلى قائمة المزامنة')));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر الحفظ: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_text('تمت إضافة المدخلات إلى قائمة المزامنة', 'Attendance entries queued for sync.'))));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_text('تعذر حفظ مدخلات الحضور.', 'Unable to save attendance entries.'))));
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -109,6 +113,8 @@ class _CycleManualAttendanceScreenState extends State<CycleManualAttendanceScree
 
   @override
   Widget build(BuildContext context) {
+    final arabic = context.watch<LocaleController>().isArabic;
+    String t(String ar, String en) => arabic ? ar : en;
     final existing = context.watch<DataService>().operations.where((r) =>
       r['_entity'] == 'attendance' && r['isDeleted'] != true).toList();
     final existingByKey = <String, String>{};
@@ -118,31 +124,32 @@ class _CycleManualAttendanceScreenState extends State<CycleManualAttendanceScree
       if (id.isNotEmpty && raw.length >= 10) existingByKey['$id|${raw.substring(0, 10)}'] = '${row['status'] ?? ''}';
     }
     return protectDraft(Scaffold(
-      appBar: AppBar(bottom: const AppNavigationBar(), title: const Text('الإدخال اليدوي لدورة الحضور')),
-      body: Directionality(textDirection: TextDirection.rtl, child: Column(children: [
+      appBar: AppBar(bottom: const AppNavigationBar(), title: Text(t('الإدخال اليدوي لدورة الحضور', 'Manual Attendance Entry'))),
+      body: Directionality(textDirection: arabic ? TextDirection.rtl : TextDirection.ltr, child: Column(children: [
         Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 8, runSpacing: 8, children: [
-          OutlinedButton.icon(onPressed: () => _pick(true), icon: const Icon(Icons.event), label: Text('بداية الدورة: ${_date(start)}')),
-          OutlinedButton.icon(onPressed: () => _pick(false), icon: const Icon(Icons.event), label: Text('نهاية الدورة: ${_date(end)}')),
-          Chip(label: Text('عدد الأيام: $dayCount')),
+          OutlinedButton.icon(onPressed: () => _pick(true), icon: const Icon(Icons.event), label: Text('${t('بداية الدورة', 'Cycle start')}: ${_date(start)}')),
+          OutlinedButton.icon(onPressed: () => _pick(false), icon: const Icon(Icons.event), label: Text('${t('نهاية الدورة', 'Cycle end')}: ${_date(end)}')),
+          Chip(label: Text('${t('عدد الأيام', 'Days')}: $dayCount')),
           FilledButton.icon(onPressed: saving || edits.isEmpty ? null : _save,
-            icon: const Icon(Icons.save), label: Text('حفظ ${edits.length} إدخال')),
+            icon: const Icon(Icons.save), label: Text(t('حفظ ${edits.length} إدخال', 'Save ${edits.length} entries'))),
         ])),
-        const Padding(padding: EdgeInsets.symmetric(horizontal: 12), child:
-          Text('الأيام الفارغة تعني لم يُسجّل، وليست غيابًا. يمكن تمرير الجدول أفقيًا.')),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child:
+          Text(t('الأيام الفارغة تعني لم يُسجّل، وليست غيابًا. يمكن تمرير الجدول أفقيًا.',
+            'Blank cells indicate no entry. Scroll horizontally to see all dates.'))),
         Expanded(child: widget.people.isEmpty
-          ? const Center(child: Text('لا توجد أسماء متاحة للإدخال ضمن صلاحياتك'))
+          ? Center(child: Text(t('لا توجد أسماء متاحة للإدخال ضمن صلاحياتك', 'No people are available for entry within your access scope.')))
           : SingleChildScrollView(scrollDirection: Axis.horizontal, child:
             SingleChildScrollView(child: DataTable(
               columnSpacing: 8,
               columns: [
-                const DataColumn(label: Text('العامل / المشرف')),
+                DataColumn(label: Text(t('العامل / المشرف', 'Worker / Supervisor'))),
                 for (var d = 0; d < dayCount; d++)
                   DataColumn(label: Text('${d + 1}\n${_date(_day(d))}', textAlign: TextAlign.center)),
               ],
               rows: [
                 for (final person in widget.people)
                   DataRow(cells: [
-                    DataCell(SizedBox(width: 140, child: Text('${person['name'] ?? person['username'] ?? person['id'] ?? ''}'))),
+                    DataCell(SizedBox(width: 140, child: Text(attendancePersonName(person['name'] ?? person['username'] ?? person['id'], englishName: person['nameEn'] ?? person['name_en'], english: !arabic)))),
                     for (var d = 0; d < dayCount; d++)
                       DataCell(SizedBox(width: 92, child: DropdownButton<String>(
                         isExpanded: true,
@@ -154,7 +161,9 @@ class _CycleManualAttendanceScreenState extends State<CycleManualAttendanceScree
                         hint: const Text('—'),
                         items: [
                           const DropdownMenuItem<String>(value: '', child: Text('—')),
-                          ...statuses.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))),
+                          ...statuses.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(arabic ? e.value : const {
+                            'present': 'Present', 'absent': 'Absent', 'late': 'Late', 'leave': 'On leave',
+                          }[e.key]!))),
                         ],
                         onChanged: saving ? null : (value) {
                           final key = _key('${person['id'] ?? ''}', _day(d));
