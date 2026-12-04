@@ -279,9 +279,10 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
     const headerFill = PdfColor.fromInt(0xFFEDF4F3);
     const alternateFill = PdfColor.fromInt(0xFFF7FAFA);
     const grid = PdfColor.fromInt(0xFFD3E2DF);
-    const margin = 28.0;
-    const headerHeight = 42.0;
-    const rowHeight = 28.0;
+    const green = PdfColor.fromInt(0xFF126354);
+    final margin = weekly ? 30.0 : 28.0;
+    final headerHeight = weekly ? 30.0 : 42.0;
+    final rowHeight = weekly ? 22.0 : 28.0;
     const weekdayDateGap = 3.0;
     const horizontalInset = 6.0;
     const nameWidth = 190.0;
@@ -298,7 +299,8 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
       padding: pw.EdgeInsets.symmetric(horizontal: name ? horizontalInset : 2, vertical: 4),
       child: pw.Text(value, textAlign: name ? pw.TextAlign.right : pw.TextAlign.center,
         style: pw.TextStyle(font: heading || !name ? bold : regular,
-          fontSize: heading || name ? 9 : 9.5, color: color)),
+          fontSize: heading || name ? 9 : 9.5,
+          color: weekly && heading ? PdfColors.white : color)),
     );
 
     pw.Widget dayHeading(DateTime day) => pw.Container(
@@ -306,10 +308,10 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
       alignment: pw.Alignment.center,
       child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
         pw.Text(weekdays[day.weekday - 1],
-          style: pw.TextStyle(font: bold, fontSize: weekly ? 9.5 : 7, color: ink)),
+          style: pw.TextStyle(font: bold, fontSize: weekly ? 9 : 7, color: weekly ? PdfColors.white : ink)),
         pw.SizedBox(height: weekdayDateGap),
         pw.Text(shortDate.format(day), textDirection: pw.TextDirection.ltr,
-          style: pw.TextStyle(font: regular, fontSize: weekly ? 8.5 : 7, color: muted)),
+          style: pw.TextStyle(font: regular, fontSize: weekly ? 8 : 7, color: weekly ? PdfColors.white : muted)),
       ]),
     );
 
@@ -320,6 +322,19 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
       'mission' || 'on_duty' || 'مهمة' => 'م',
       _ => '—',
     };
+
+    pw.Widget statusCell(String value) {
+      final color = value == 'غ' ? PdfColors.red800 : value == '—' ? muted : ink;
+      if (!weekly) return cell(value, color: color);
+      final fill = switch (value) {
+        'ح' => PdfColors.green50,
+        'غ' => PdfColors.red50,
+        'إ' => PdfColors.amber50,
+        'م' => PdfColors.blue50,
+        _ => null,
+      };
+      return pw.Container(color: fill, child: cell(value, color: color));
+    }
 
     final attendance = [
       for (final person in persons)
@@ -355,13 +370,25 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
       footer: (context) => officialReportFooter(context, font: regular,
         note: 'ح: حضور  •  غ: غياب  •  إ: إجازة/إذن  •  م: مهمة  •  —: لا يوجد تسجيل'),
       build: (_) => [
+        if (weekly) ...[
+          pw.NewPage(freeSpace: 85),
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: const pw.BoxDecoration(
+              color: headerFill,
+              border: pw.Border(bottom: pw.BorderSide(color: grid, width: .5)),
+            ),
+            child: pw.Text('مصفوفة الأسبوع',
+              style: pw.TextStyle(font: bold, fontSize: 11, color: green)),
+          ),
+        ],
         pw.Table(
           border: pw.TableBorder.all(color: grid, width: .45),
           columnWidths: {for (var i = 0; i < widths.length; i++) i: widths[i]},
           children: [
             pw.TableRow(
               repeat: true,
-              decoration: const pw.BoxDecoration(color: headerFill),
+              decoration: pw.BoxDecoration(color: weekly ? green : headerFill),
               children: <pw.Widget>[
                 cell(weekly ? 'اسم العامل' : 'الاسم', heading: true, name: true),
                 if (!weekly) cell('الصفة', heading: true),
@@ -379,8 +406,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
                   if (!weekly)
                     cell((persons[i].value['role'] ?? persons[i].value['workerRole']) ==
                         'group_supervisor' ? 'مشرف' : 'عامل'),
-                  for (final value in attendance[i]) cell(value,
-                    color: value == 'غ' ? PdfColors.red800 : value == '—' ? muted : ink),
+                  for (final value in attendance[i]) statusCell(value),
                   cell('${attendance[i].where((value) => value == 'ح').length}'),
                   if (!weekly) ...[
                     cell('${attendance[i].where((value) => value == 'غ').length}'),
@@ -391,6 +417,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
               ),
           ],
         ),
+        if (weekly) pw.NewPage(freeSpace: 65),
         officialReportSignatures(font: bold, roles: attendanceSignatureRoles),
       ],
     ));

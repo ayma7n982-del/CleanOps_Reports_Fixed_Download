@@ -17,6 +17,9 @@ import 'work_report_summary.dart';
 /// Official exports use saved values. Drafts are visibly marked on every page.
 class DailyWorkReportPdf {
   const DailyWorkReportPdf._();
+
+  static const _projectTitle = 'تشغيل عمال جمع نفايات و عمال نظافة مع عربة كارو';
+  static const _councilTitle = 'مجلس الخدمات المشترك لإدارة النفايات الصلبة';
   static Future<Uint8List> build(
     Map<String, dynamic> report, {
     DailyWorkReportPhoto? fieldPhoto,
@@ -142,6 +145,17 @@ class DailyWorkReportPdf {
     final council = value('councilName').isNotEmpty
         ? value('councilName')
         : prefs.getString('report_council_name') ?? '';
+    final cycleNames = rows
+        .map((row) => WorkReportSummary.text(row['cycleName']))
+        .toSet();
+    final String cycle;
+    if (cycleNames.contains('') || cycleNames.isEmpty) {
+      cycle = '—';
+    } else if (cycleNames.length == 1) {
+      cycle = cycleNames.single;
+    } else {
+      cycle = 'دورات متعددة';
+    }
     final source = DailyReportData.snapshot(report);
     final warnings = <String>{...DailyReportData.issues(report)};
     if (municipalityReport) {
@@ -382,39 +396,38 @@ class DailyWorkReportPdf {
                 : 'تقرير الأعمال اليومي للمجموعة',
             issuedAt: issuedAt,
             municipality: municipality,
-            council: council,
+            council: council.isEmpty ? _councilTitle : council,
+            showAllInstitutionNames: true,
             municipalityLogo: logo('report_municipality_logo_base64'),
             councilLogo: logo('report_council_logo_base64'),
             unicefLogo: logo('report_unicef_logo_base64'),
             reportNumber: draft ? '' : number,
-            details: ['${ReportFormat.weekday(day)} ${ReportFormat.date(day)}'],
+            details: [
+              _projectTitle,
+              'الدورة: $cycle',
+              'تاريخ العمل: ${ReportFormat.weekday(day)} ${ReportFormat.date(day)}',
+              if (draft)
+                'مسودة'
+              else if (municipalityReport)
+                'مجمّع من تقارير معتمدة'
+              else
+                'معتمد',
+            ],
           ),
           footer: (context) => officialReportFooter(
             context,
             font: regular,
-            note: '${draft ? 'مسودة — غير معتمد • ' : ''}التوقيت: Asia/Hebron',
           ),
           build: (_) => [
             if (!municipalityReport) ...[
               table(
-                ['المجموعة', 'الوردية', 'الدورة'],
+                ['المجموعة', 'الوردية', 'معد التقرير'],
                 [
                   [
                     value('groupName'),
                     value('shift'),
-                    value('cycleName'),
-                  ].map((v) => v.isEmpty ? 'غير مسجل' : v).toList(),
-                ],
-              ),
-              pw.SizedBox(height: 6),
-              table(
-                ['معد التقرير', 'البلدية', 'الحالة'],
-                [
-                  [
                     value('reporterName'),
-                    municipality,
-                    DailyReportData.approved(report) ? 'معتمد' : 'غير معتمد',
-                  ].map((v) => v.isEmpty ? 'غير مسجل' : v).toList(),
+                  ].map((v) => v.isEmpty ? '—' : v).toList(),
                 ],
               ),
             ] else ...[
@@ -560,18 +573,6 @@ class DailyWorkReportPdf {
               roles: municipalityReport
                   ? attendanceSignatureRoles.skip(1).toList()
                   : attendanceSignatureRoles,
-              names: municipalityReport
-                  ? const []
-                  : [
-                      value('reporterName'),
-                      '',
-                      [
-                        value('approvedByName'),
-                        if (DailyReportData.date(report['approvedAt'])
-                            case final at?)
-                          ReportFormat.dateTime(at),
-                      ].where((v) => v.isNotEmpty).join(' • '),
-                    ],
             ),
           ],
         ),
