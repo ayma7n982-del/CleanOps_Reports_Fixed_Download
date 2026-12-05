@@ -20,6 +20,7 @@ import '../../core/services/auth_service.dart';
 import '../../core/models/core_models.dart';
 import '../../core/services/pdf_file_saver.dart';
 import '../widgets/app_design.dart';
+import '../widgets/eco_shortcuts.dart';
 import 'monthly_attendance_report_screen.dart';
 import 'group_attendance_report_screen.dart';
 import 'municipality_attendance_report_screen.dart';
@@ -27,7 +28,8 @@ import 'all_municipalities_attendance_report_screen.dart';
 
 class AttendanceReportsHomeScreen extends StatefulWidget {
   final bool leavesOnly;
-  const AttendanceReportsHomeScreen({super.key, this.leavesOnly = false});
+  final bool showDailyDetails;
+  const AttendanceReportsHomeScreen({super.key, this.leavesOnly = false, this.showDailyDetails = false});
   @override
   State<AttendanceReportsHomeScreen> createState() => _AttendanceReportsHomeScreenState();
 }
@@ -42,7 +44,10 @@ class _AttendanceReportsHomeScreenState extends State<AttendanceReportsHomeScree
   List<Map<String, dynamic>> roster = [];
 
   @override
-  void initState() { super.initState(); _loadRoster(); }
+  void initState() {
+    super.initState();
+    if (widget.leavesOnly || widget.showDailyDetails) _loadRoster();
+  }
   Future<void> _loadRoster() async {
     final user = context.read<AuthService>().currentUser;
     if (user == null || Firebase.apps.isEmpty) return;
@@ -79,6 +84,7 @@ class _AttendanceReportsHomeScreenState extends State<AttendanceReportsHomeScree
   @override
   Widget build(BuildContext context) {
     final arabic = context.watch<LocaleController>().isArabic;
+    if (!widget.leavesOnly && !widget.showDailyDetails) return _shortcuts(arabic);
     final operations = context.watch<DataService>().operations;
     final currentUser = context.watch<AuthService>().currentUser;
     final records = operations.where((e) {
@@ -105,27 +111,6 @@ class _AttendanceReportsHomeScreenState extends State<AttendanceReportsHomeScree
     return Directionality(textDirection: arabic ? ui.TextDirection.rtl : ui.TextDirection.ltr, child: Scaffold(
       appBar: AppBar(bottom: const AppNavigationBar(), title: AppText(widget.leavesOnly ? 'سجل الإجازات والأذونات' : 'تقارير الحضور'), actions: [IconButton(tooltip: 'التقرير الشهري التقويمي', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MonthlyAttendanceReportScreen())), icon: const Icon(Icons.calendar_month))]),
       body: ListView(padding: const EdgeInsets.all(14), children: [
-        if (currentUser?.role == 'jsc_coordinator' || currentUser?.role == 'donor_manager') Card(child: ListTile(
-          leading: const Icon(Icons.account_balance_outlined),
-          title: const AppText('تقرير حضور وغياب البلديات الشامل - 20 يومًا'),
-          subtitle: const AppText('ملخص البلديات والمجموعات بالأعداد، دون أسماء العمال أو المشرفين'),
-          trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllMunicipalitiesAttendanceReportScreen())),
-        )),
-        if (currentUser?.role == 'municipality_coordinator') Card(child: ListTile(
-          leading: const Icon(Icons.location_city_outlined),
-          title: const AppText('تقرير حضور وغياب البلدية - 20 يومًا'),
-          subtitle: const AppText('ملخص المجموعات وكشوف المشرفين والعمال بالأسماء المسجلة'),
-          trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MunicipalityAttendanceReportScreen())),
-        )),
-        Card(child: ListTile(
-          leading: const Icon(Icons.groups_outlined),
-          title: const AppText('تقرير حضور وغياب المجموعة - 20 يومًا'),
-          subtitle: const AppText('الكشف المعتمد للمشرفين والعمال مع هوية الجهات والدورة'),
-          trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GroupAttendanceReportScreen())),
-        )),
         Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const AppText('تقرير الحضور والغياب التفصيلي / Detailed Attendance Report', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF07589B))),
           const SizedBox(height: 8),
@@ -144,6 +129,59 @@ class _AttendanceReportsHomeScreenState extends State<AttendanceReportsHomeScree
         ]),
       ]),
     ));
+  }
+
+  Widget _shortcuts(bool arabic) {
+    final role = context.watch<AuthService>().currentUser?.role;
+    void open(Widget screen) => Navigator.push(context,
+        MaterialPageRoute<void>(builder: (_) => screen));
+    return Directionality(
+      textDirection: arabic ? ui.TextDirection.rtl : ui.TextDirection.ltr,
+      child: Scaffold(
+        appBar: AppBar(bottom: const AppNavigationBar(), title: const AppText('تقارير الحضور')),
+        body: ListView(padding: const EdgeInsets.all(14), children: [
+          AiSectionCard(
+            title: 'اختر تقرير الحضور',
+            subtitle: 'تفتح الفلاتر والسجلات بعد اختيار التقرير.',
+            feature: 'attendance',
+            child: EcoShortcutGrid(cards: [
+              EcoShortcutCard(
+                title: 'الحضور اليومي', subtitle: 'السجلات وتسجيل الانصراف',
+                feature: 'attendance', icon: Icons.today_outlined,
+                onTap: () => open(const AttendanceReportsHomeScreen(showDailyDetails: true)),
+              ),
+              EcoShortcutCard(
+                title: 'حضور المجموعة', subtitle: 'كشف أسبوعي أو ٢٠ يومًا',
+                feature: 'attendance', icon: Icons.groups_outlined,
+                onTap: () => open(const GroupAttendanceReportScreen()),
+              ),
+              if (role == 'municipality_coordinator')
+                EcoShortcutCard(
+                  title: 'حضور البلدية', subtitle: 'المجموعات والأسماء — ٢٠ يومًا',
+                  feature: 'attendance', icon: Icons.location_city_outlined,
+                  onTap: () => open(const MunicipalityAttendanceReportScreen()),
+                ),
+              if (role == 'jsc_coordinator' || role == 'donor_manager')
+                EcoShortcutCard(
+                  title: 'حضور البلديات', subtitle: 'ملخص البلديات والمجموعات — ٢٠ يومًا',
+                  feature: 'attendance', icon: Icons.account_balance_outlined,
+                  onTap: () => open(const AllMunicipalitiesAttendanceReportScreen()),
+                ),
+              EcoShortcutCard(
+                title: 'التقرير الشهري', subtitle: 'تقويم الحضور والغياب',
+                feature: 'attendance', icon: Icons.calendar_month_outlined,
+                onTap: () => open(const MonthlyAttendanceReportScreen()),
+              ),
+              EcoShortcutCard(
+                title: 'الإجازات والأذونات', subtitle: 'سجل الإجازات والأذونات الخاصة',
+                feature: 'attendance', icon: Icons.event_available_outlined,
+                onTap: () => open(const AttendanceReportsHomeScreen(leavesOnly: true)),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
   }
 
   String _timeLabel(dynamic raw) {

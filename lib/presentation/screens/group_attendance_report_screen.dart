@@ -36,6 +36,8 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
   String? groupId;
   List<Map<String, dynamic>> roster = [];
   bool busy = false;
+  bool rosterLoading = false;
+  bool rosterFailed = false;
 
   @override
   void initState() {
@@ -46,6 +48,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
   Future<void> _loadRoster() async {
     final actor = context.read<AuthService>().currentUser;
     if (actor == null || Firebase.apps.isEmpty) return;
+    setState(() { rosterLoading = true; rosterFailed = false; });
     try {
       final people = <Map<String, dynamic>>[];
       for (final role in ['group_supervisor', 'worker']) {
@@ -74,7 +77,9 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
       }
       if (mounted) setState(() => roster = people);
     } catch (_) {
-      // Cached attendance remains visible when the roster cannot be fetched.
+      if (mounted) setState(() => rosterFailed = true);
+    } finally {
+      if (mounted) setState(() => rosterLoading = false);
     }
   }
 
@@ -123,9 +128,22 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
           day.isBefore(endExclusive);
     }).toList();
     final groups = <String, String>{};
+    // Group choices must not depend on attendance existing in this period.
     for (final r in [...visibleRoster, ...records]) {
       final id = _group(r);
-      if (id.isNotEmpty) groups[id] = '${r['groupName'] ?? id}'.trim();
+      final name = '${r['groupName'] ?? ''}'.trim();
+      if (id.isNotEmpty) {
+        groups.putIfAbsent(id, () => id);
+        if (name.isNotEmpty) groups[id] = name;
+      }
+    }
+    for (final r in operations) {
+      if (r['_entity'] != 'group' || r['isDeleted'] == true || r['status'] == 'deleted') continue;
+      final id = '${r['id'] ?? r['groupId'] ?? ''}'.trim();
+      if (id.isEmpty || actor == null || !_visible({...r, 'groupId': id}, actor)) continue;
+      final name = '${r['name'] ?? r['groupName'] ?? ''}'.trim();
+      groups.putIfAbsent(id, () => id);
+      if (name.isNotEmpty) groups[id] = name;
     }
     final selected = groupId != null && groups.containsKey(groupId) ? groupId :
         (actor?.role == 'group_supervisor' || actor?.role == 'worker') && groups.containsKey(actor?.groupId)
@@ -168,19 +186,30 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
         padding: const EdgeInsets.all(16), children: [
           const Text('اختر المجموعة وبداية فترة التقرير. تُعرض السجلات الفعلية؛ الشرطة في الكشف تعني عدم وجود تسجيل.'),
           const SizedBox(height: 12),
+          if (rosterLoading) const LinearProgressIndicator(),
+          if (rosterFailed) TextButton.icon(
+            onPressed: rosterLoading ? null : _loadRoster,
+            icon: const Icon(Icons.refresh),
+            label: const Text('تعذر تحميل قائمة الأفراد؛ إعادة المحاولة'),
+          ),
+          if (!rosterLoading && groups.isEmpty)
+            const Padding(padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('لا توجد مجموعات متاحة ضمن صلاحياتك في البيانات المحمّلة.')),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             value: selected,
             decoration: const InputDecoration(labelText: 'المجموعة', border: OutlineInputBorder()),
-            items: groups.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(),
+            items: groups.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value, maxLines: 1, overflow: TextOverflow.ellipsis))).toList(),
             onChanged: busy ? null : (value) => setState(() => groupId = value),
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<int>(
+            isExpanded: true,
             value: periodDays,
             decoration: const InputDecoration(labelText: 'مدة الكشف', border: OutlineInputBorder()),
             items: const [
-              DropdownMenuItem(value: 7, child: Text('أسبوع — ٧ أيام')),
-              DropdownMenuItem(value: 20, child: Text('٢٠ يومًا')),
+              DropdownMenuItem(value: 7, child: Text('أسبوع — ٧ أيام', maxLines: 1, overflow: TextOverflow.ellipsis)),
+              DropdownMenuItem(value: 20, child: Text('٢٠ يومًا', maxLines: 1, overflow: TextOverflow.ellipsis)),
             ],
             onChanged: busy ? null : (value) {
               if (value != null) setState(() => periodDays = value);
@@ -192,7 +221,7 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
                 firstDate: DateTime(2020), lastDate: DateTime(2100));
             if (picked != null && mounted) setState(() => start = picked);
           }, icon: const Icon(Icons.date_range),
-          label: Text('${DateFormat('yyyy-MM-dd').format(start)} - ${DateFormat('yyyy-MM-dd').format(end)}')),
+          label: Text('${DateFormat('yyyy-MM-dd').format(start)} → ${DateFormat('yyyy-MM-dd').format(end)}', textDirection: ui.TextDirection.ltr, textAlign: TextAlign.center)),
           const SizedBox(height: 12),
           Text('الأفراد: ${persons.length} • السجلات: ${relevant.length}'),
           if (selected == null) const Padding(padding: EdgeInsets.all(12), child: Text('اختر مجموعة لعرض التقرير.')),
