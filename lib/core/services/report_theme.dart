@@ -6,6 +6,7 @@ abstract final class ReportTheme {
   static const muted = PdfColor.fromInt(0xFF4A5C5A);
   static const primaryArgb = 0xFF0F5F5A;
   static const primary = PdfColor.fromInt(primaryArgb);
+  static const primaryStrong = PdfColor.fromInt(0xFF084A46);
   static const primarySoft = PdfColor.fromInt(0xFFE6F1EF);
   static const line = PdfColor.fromInt(0xFFCDD9D7);
   static const alternateRow = PdfColor.fromInt(0xFFF7FAF9);

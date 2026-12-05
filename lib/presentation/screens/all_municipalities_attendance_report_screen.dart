@@ -290,7 +290,7 @@ class _AllMunicipalitiesAttendanceReportScreenState
           child: txt(value, strong: strong, color: color, size: 7.5));
     pw.Widget dayHeading(DateTime day) => pw.Container(height: 38,
         alignment: pw.Alignment.center,
-        color: day.weekday == DateTime.friday ? ReportTheme.primary : ReportTheme.primary,
+        color: day.weekday == DateTime.friday ? ReportTheme.primaryStrong : ReportTheme.primary,
         child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
           txt((english ? const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : weekdays)[day.weekday - 1], strong: true, size: 6.1, color: PdfColors.white),
           pw.SizedBox(height: 2), txt('${day.day}/${day.month}', strong: true, size: 7.4, color: PdfColors.white),
