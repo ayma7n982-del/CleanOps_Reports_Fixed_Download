@@ -8,7 +8,7 @@ concurrency:
 
 on:
   push:
-    branches: [main]
+    branches: [build/cleanops-apk-bc9e795]
     paths:
       - 'lib/**'
       - 'test/**'
@@ -29,6 +29,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: bc9e79559a2f992c586deb9df50c2bf8083636ad
       - name: Free runner disk space before Android toolchain
         shell: bash
         run: |
