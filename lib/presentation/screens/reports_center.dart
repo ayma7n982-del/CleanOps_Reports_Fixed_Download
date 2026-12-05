@@ -80,7 +80,7 @@ class ReportsCenterScreen extends StatelessWidget {
   Widget _specializedReports(BuildContext context) {
     final cards = <Widget>[
       EcoShortcutCard(
-        title: 'تقارير الحضور والإجازات',
+        title: 'سجل الحضور والإجازات',
         subtitle: 'اختر اليومي أو المجموعة أو البلديات',
         feature: 'attendance',
         icon: Icons.fact_check_outlined,
