@@ -7,6 +7,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import 'daily_report_data.dart';
+import 'report_theme.dart';
 import 'attendance_report_display.dart';
 import 'daily_work_report_photo.dart';
 import 'official_report_footer.dart';
@@ -182,7 +183,7 @@ class DailyWorkReportPdf {
       String v, {
       double size = 9,
       bool strong = false,
-      PdfColor color = const PdfColor.fromInt(0xFF182D3E),
+      PdfColor color = ReportTheme.ink,
     }) => pw.Text(
       v,
       textAlign: pw.TextAlign.right,
@@ -195,9 +196,9 @@ class DailyWorkReportPdf {
         lineSpacing: 3,
       ),
     );
-    const green = PdfColor.fromInt(0xFF126354);
-    const grid = PdfColor.fromInt(0xFFD3E2DF);
-    const panel = PdfColor.fromInt(0xFFF0F6F4);
+    const green = ReportTheme.primary;
+    const grid = ReportTheme.line;
+    const panel = ReportTheme.primarySoft;
     pw.Widget title(String v) => pw.Container(
       width: double.infinity,
       margin: const pw.EdgeInsets.only(top: 9, bottom: 5),
@@ -232,7 +233,7 @@ class DailyWorkReportPdf {
     pw.Widget cell(String v, {bool heading = false, bool supervisor = false}) => pw.Padding(
       padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
       child: text(v, size: 8, strong: heading || supervisor,
-        color: heading ? PdfColors.white : supervisor ? PdfColors.teal800 : const PdfColor.fromInt(0xFF182D3E)),
+        color: heading ? PdfColors.white : supervisor ? PdfColors.teal800 : ReportTheme.ink),
     );
     pw.Widget table(List<String> headings, List<List<String>> values, {
       Set<int> supervisorRows = const {},
@@ -251,7 +252,7 @@ class DailyWorkReportPdf {
             for (var i = 0; i < values.length; i++)
               pw.TableRow(
                 decoration: pw.BoxDecoration(
-                  color: i.isOdd ? panel : PdfColors.white,
+                  color: i.isOdd ? ReportTheme.alternateRow : PdfColors.white,
                 ),
                 children: [
                   for (var col = values[i].length - 1; col >= 0; col--)
@@ -260,12 +261,12 @@ class DailyWorkReportPdf {
               ),
           ],
         );
-    pw.Widget metric(String name, num? n) => pw.Expanded(
+    pw.Widget metric(String name, num? n, {bool absence = false}) => pw.Expanded(
       child: pw.Container(
         padding: const pw.EdgeInsets.all(7),
         margin: const pw.EdgeInsets.symmetric(horizontal: 2),
         decoration: pw.BoxDecoration(
-          color: panel,
+          color: absence ? ReportTheme.absentSoft : panel,
           border: pw.Border.all(color: grid, width: .5),
           borderRadius: pw.BorderRadius.circular(4),
         ),
@@ -277,7 +278,7 @@ class DailyWorkReportPdf {
               ReportFormat.number(n),
               size: 19,
               strong: true,
-              color: PdfColors.teal800,
+              color: absence ? ReportTheme.absent : green,
             ),
           ],
         ),
@@ -291,17 +292,29 @@ class DailyWorkReportPdf {
     final leaves = leaveCounts.any((n) => n == null)
         ? null
         : leaveCounts.fold<int>(0, (n, v) => n + v!);
-    pw.Widget attendanceRing(double share) {
-      final radians = 2 * math.pi * share - math.pi / 2;
-      final endX = (30 + 24 * math.cos(radians)).toStringAsFixed(3);
-      final endY = (30 + 24 * math.sin(radians)).toStringAsFixed(3);
-      final largeArc = share > .5 ? 1 : 0;
-      final arc = share >= 1
-          ? '<circle cx="30" cy="30" r="24" fill="none" stroke="#126354" stroke-width="7"/>'
-          : share <= 0
-          ? ''
-          : '<path d="M30 6 A24 24 0 $largeArc 1 $endX $endY" '
-            'fill="none" stroke="#126354" stroke-width="7"/>';
+    pw.Widget attendanceRing(List<int> counts, int total) {
+      final segments = StringBuffer();
+      var offset = 0;
+      String point(num value) {
+        final angle = 2 * math.pi * value / total - math.pi / 2;
+        return '${(30 + 24 * math.cos(angle)).toStringAsFixed(3)} '
+            '${(30 + 24 * math.sin(angle)).toStringAsFixed(3)}';
+      }
+      final colors = [ReportTheme.primaryArgb, ReportTheme.absentAccentArgb, ReportTheme.leaveArgb];
+      for (var index = 0; index < counts.length; index++) {
+        final count = counts[index];
+        if (count == 0) continue;
+        final color = '#${(colors[index] & 0xffffff).toRadixString(16).padLeft(6, '0')}';
+        if (count == total) {
+          segments.write('<circle cx="30" cy="30" r="24" fill="none" '
+              'stroke="$color" stroke-width="7"/>');
+        } else {
+          final largeArc = count * 2 > total ? 1 : 0;
+          segments.write('<path d="M${point(offset)} A24 24 0 $largeArc 1 '
+              '${point(offset + count)}" fill="none" stroke="$color" stroke-width="7"/>');
+        }
+        offset += count;
+      }
       return pw.Stack(
         alignment: pw.Alignment.center,
         children: [
@@ -309,11 +322,10 @@ class DailyWorkReportPdf {
             width: 60,
             height: 60,
             svg: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" '
-                'viewBox="0 0 60 60"><circle cx="30" cy="30" r="24" fill="none" '
-                'stroke="#D3E2DF" stroke-width="7"/>$arc</svg>',
+                'viewBox="0 0 60 60">$segments</svg>',
           ),
           pw.Text(
-            RatioMath.display(share * 100),
+            RatioMath.display(RatioMath.percent(counts.first, total)),
             textDirection: pw.TextDirection.ltr,
             style: pw.TextStyle(font: bold, fontSize: 10, color: green),
           ),
@@ -346,7 +358,7 @@ class DailyWorkReportPdf {
             text(heading, strong: true),
             pw.SizedBox(height: 4),
             if (circular && total > 0)
-              pw.Center(child: attendanceRing(values.first! / total))
+              pw.Center(child: attendanceRing(values.cast<int>(), total))
             else if (total > 0)
               pw.Row(
                 children: [
@@ -374,6 +386,10 @@ class DailyWorkReportPdf {
                   pw.Row(
                     mainAxisSize: pw.MainAxisSize.min,
                     children: [
+                      if (circular) ...[
+                        pw.Container(width: 5, height: 5, color: [green, ReportTheme.absentAccent, ReportTheme.leave][i]),
+                        pw.SizedBox(width: 3),
+                      ],
                       text('${labels[i]}: ', size: 8),
                       pw.Text(
                         '${ReportFormat.number(values[i])} (${RatioMath.display(known ? RatioMath.percent(values[i], total) : null)})',
@@ -478,13 +494,13 @@ class DailyWorkReportPdf {
                 'المجموعات المشاركة: ${rows.map((r) => r['groupId']).toSet().length}',
                 strong: true,
               ),
-              text('مجموعات لم ترسل تقريرها: ${missingGroups ?? '—'}'),
+              text('مجموعات لم ترسل تقريرها: ${missingGroups ?? 'غير متاح'}'),
             ],
             pw.SizedBox(height: 9),
             pw.Row(
               children: [
                 metric('الحضور', DailyReportData.count(report['attendance'])),
-                metric('الغياب', DailyReportData.count(report['absence'])),
+                metric('الغياب', DailyReportData.count(report['absence']), absence: true),
                 metric('الإجازات وأسباب أخرى', leaves),
                 metric(
                   'النقلات المكتملة',

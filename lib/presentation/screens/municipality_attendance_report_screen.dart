@@ -1,6 +1,7 @@
 import '../../core/services/official_report_footer.dart';
 import '../../core/services/attendance_report_display.dart';
 import '../../core/services/official_report_header.dart';
+import '../../core/services/report_theme.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -219,16 +220,16 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
     String mark(Map<String, dynamic> person, DateTime day) => entries['${person['id']}|${_day(day)}'] ?? '—';
     int count(List<Map<String, dynamic>> people, String kind) => people.fold(0,
         (sum, p) => sum + days.where((day) => mark(p, day) == kind).length);
-    pw.Widget txt(String value, {bool strong = false, double size = 8, PdfColor color = PdfColors.blueGrey900}) =>
+    pw.Widget txt(String value, {bool strong = false, double size = 8, PdfColor color = ReportTheme.ink}) =>
         pw.Text(value, textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl,
             style: pw.TextStyle(font: strong ? bold : regular, fontSize: size, color: color));
-    pw.Widget cell(String value, {bool strong = false, PdfColor color = PdfColors.blueGrey900}) =>
+    pw.Widget cell(String value, {bool strong = false, PdfColor color = ReportTheme.ink}) =>
         pw.Container(alignment: pw.Alignment.center, height: 28,
             padding: const pw.EdgeInsets.symmetric(horizontal: 3), child: txt(value, strong: strong, size: 7.5, color: color));
     const weekdays = ['الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'];
     pw.Widget dayHeading(DateTime day) => pw.Container(
         height: 38, alignment: pw.Alignment.center,
-        color: day.weekday == DateTime.friday ? PdfColors.teal900 : PdfColors.teal700,
+        color: day.weekday == DateTime.friday ? ReportTheme.primary : ReportTheme.primary,
         child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
           txt((english ? const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : weekdays)[day.weekday - 1], strong: true, size: 6.1, color: PdfColors.white),
           pw.SizedBox(height: 2),
@@ -236,18 +237,18 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
         ]));
     pw.Widget attendanceCell(String value, DateTime day) {
       final background = switch (value) {
-        'ح' => PdfColors.green50,
-        'غ' => PdfColors.red50,
+        'ح' => ReportTheme.primarySoft,
+        'غ' => ReportTheme.absentSoft,
         'إ' => PdfColors.orange50,
         'م' => PdfColors.purple50,
-        _ => day.weekday == DateTime.friday ? PdfColors.teal50 : PdfColors.white,
+        _ => day.weekday == DateTime.friday ? ReportTheme.primarySoft : PdfColors.white,
       };
       final color = switch (value) {
-        'ح' => PdfColors.green700,
-        'غ' => PdfColors.red700,
+        'ح' => ReportTheme.primary,
+        'غ' => ReportTheme.absent,
         'إ' => PdfColors.orange800,
         'م' => PdfColors.purple700,
-        _ => PdfColors.grey500,
+        _ => ReportTheme.muted,
       };
       return pw.Container(height: 28, alignment: pw.Alignment.center, color: background,
           child: txt(attendanceDisplayMark(value, english: english), size: 8, strong: value != '—', color: color));
@@ -278,10 +279,10 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
             ]) pw.Expanded(child: pw.Container(
               padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               margin: const pw.EdgeInsets.only(left: 7),
-              decoration: pw.BoxDecoration(color: PdfColors.teal50,
+              decoration: pw.BoxDecoration(color: ReportTheme.primarySoft,
                   borderRadius: pw.BorderRadius.circular(8)),
               child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                txt(metric.$1, size: 8, color: PdfColors.teal800),
+                txt(metric.$1, size: 8, color: ReportTheme.primary),
                 pw.SizedBox(height: 3), txt(metric.$2, strong: true, size: 18),
               ]),
             )),
@@ -290,8 +291,8 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
           txt(t('ملخص المجموعات', 'Group totals'), strong: true, size: 12),
           pw.SizedBox(height: 8),
           pw.Directionality(textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, child: pw.Table(
-            border: pw.TableBorder.all(color: PdfColors.teal100, width: .5), children: [
-              pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.teal700),
+            border: pw.TableBorder.all(color: ReportTheme.line, width: .5), children: [
+              pw.TableRow(decoration: const pw.BoxDecoration(color: ReportTheme.primary),
                   children: [for (final h in [t('المجموعة', 'Group'), t('المشرف', 'Supervisor'), t('العمال', 'Workers'), t('حضور', 'Present'), t('غياب', 'Absent'), t('إجازة', 'Leave'), t('مهمة', 'Duty'), t('بدون تسجيل', 'No entry')])
                     cell(h, strong: true, color: PdfColors.white)]),
               for (final group in sorted) pw.TableRow(children: [
@@ -304,7 +305,7 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
             ])),
           pw.SizedBox(height: 18),
           pw.Container(padding: const pw.EdgeInsets.all(13),
-              decoration: pw.BoxDecoration(color: PdfColors.teal50,
+              decoration: pw.BoxDecoration(color: ReportTheme.primarySoft,
                   borderRadius: pw.BorderRadius.circular(8)),
               child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
                 txt(t('طريقة قراءة الكشف', 'How to read the report'), strong: true, size: 10),
@@ -332,21 +333,21 @@ class _MunicipalityAttendanceReportScreenState extends State<MunicipalityAttenda
             ])),
             pw.SizedBox(height: 9),
             pw.Directionality(textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl, child: pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.teal100, width: .5),
+              border: pw.TableBorder.all(color: ReportTheme.line, width: .5),
               columnWidths: {0: const pw.FixedColumnWidth(28), 1: const pw.FixedColumnWidth(160),
                 2: const pw.FixedColumnWidth(52), for (var i = 3; i < 23; i++) i: const pw.FixedColumnWidth(34),
                 for (var i = 23; i < 28; i++) i: const pw.FixedColumnWidth(40)},
               children: [
-                pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.teal700), children: [
+                pw.TableRow(decoration: const pw.BoxDecoration(color: ReportTheme.primary), children: [
                   for (final h in ['#', t('الاسم', 'Name'), t('الصفة', 'Role')]) cell(h, strong: true, color: PdfColors.white),
                   for (final day in days) dayHeading(day),
                   for (final h in [t('حضور', 'Present'), t('غياب', 'Absent'), t('إجازة', 'Leave'), t('مهمة', 'Duty'), t('بدون', 'No entry')]) cell(h, strong: true, color: PdfColors.white),
                 ]),
                 for (var i = 0; i < people.length; i++) pw.TableRow(
                   decoration: pw.BoxDecoration(color: people[i]['reportRole'] == 'group_supervisor'
-                      ? PdfColors.teal50 : PdfColors.white), children: [
+                      ? ReportTheme.primarySoft : PdfColors.white), children: [
                     cell('${i + 1}'), cell(attendancePersonName(_name(people[i]), english: english, englishName: people[i]['nameEn']), strong: true,
-                      color: people[i]['reportRole'] == 'group_supervisor' ? PdfColors.teal800 : PdfColors.blueGrey900),
+                      color: people[i]['reportRole'] == 'group_supervisor' ? ReportTheme.primary : ReportTheme.ink),
                     cell(attendanceRoleLabel(people[i]['reportRole'], english: english)),
                     for (final day in days) attendanceCell(mark(people[i], day), day),
                     for (final kind in ['ح', 'غ', 'إ', 'م', '—'])

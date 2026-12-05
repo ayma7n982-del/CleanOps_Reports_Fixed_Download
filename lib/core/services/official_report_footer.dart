@@ -1,8 +1,7 @@
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-const _rule = PdfColor.fromInt(0xFFD3E2DF);
-const _ink = PdfColor.fromInt(0xFF182D3E);
+import 'report_theme.dart';
 
 pw.Widget officialReportFooter(
   pw.Context context, {
@@ -15,18 +14,19 @@ pw.Widget officialReportFooter(
   return pw.Directionality(
     textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl,
     child: pw.Container(
+      width: double.infinity,
       padding: const pw.EdgeInsets.only(top: 6),
       decoration: const pw.BoxDecoration(
-        border: pw.Border(top: pw.BorderSide(color: _rule, width: .5)),
+        border: pw.Border(top: pw.BorderSide(color: ReportTheme.line, width: .5)),
       ),
       child: pw.Column(children: [
         if (note.isNotEmpty) ...[
           pw.Text(note, textAlign: pw.TextAlign.center,
-            style: pw.TextStyle(font: font, fontSize: 7, color: _ink)),
+            style: pw.TextStyle(font: font, fontSize: ReportTheme.footerSize, color: ReportTheme.ink)),
           pw.SizedBox(height: 4),
         ],
         pw.Text(english ? 'Page $page of $count' : 'صفحة $page من $count',
-          style: pw.TextStyle(font: font, fontSize: 7, color: _ink)),
+          style: pw.TextStyle(font: font, fontSize: ReportTheme.footerSize, color: ReportTheme.ink)),
       ]),
     ),
   );
@@ -53,14 +53,14 @@ pw.Widget officialReportSignatures({
             child: pw.Padding(
               padding: const pw.EdgeInsets.symmetric(horizontal: 8),
               child: pw.Column(children: [
-                pw.SizedBox(height: 18),
-                pw.Container(width: 100, height: .5, color: _rule),
+                pw.SizedBox(height: 20),
+                pw.Container(width: 90, height: .75, color: ReportTheme.line),
                 pw.SizedBox(height: 5),
                 pw.Text(roles[i], textAlign: pw.TextAlign.center,
-                  style: pw.TextStyle(font: font, fontSize: 8.5, color: _ink)),
+                  style: pw.TextStyle(font: font, fontSize: ReportTheme.signatureSize, color: ReportTheme.ink)),
                 if (i < names.length && names[i].trim().isNotEmpty)
                   pw.Text(names[i], textAlign: pw.TextAlign.center,
-                    style: pw.TextStyle(font: font, fontSize: 8, color: _ink)),
+                    style: pw.TextStyle(font: font, fontSize: 8, color: ReportTheme.ink)),
               ]),
             ),
           ),

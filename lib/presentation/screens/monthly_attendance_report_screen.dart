@@ -1,5 +1,6 @@
 import '../../core/services/official_report_footer.dart';
 import '../../core/services/official_report_header.dart';
+import '../../core/services/report_theme.dart';
 import '../widgets/app_navigation_bar.dart';
 import 'dart:typed_data';
 import 'dart:convert';
@@ -275,11 +276,11 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
     const headerHeight = 42.0;
     const rowHeight = 28.0;
     const weekdayDateGap = 3.0;
-    const grid = PdfColor.fromInt(0xFFD3E2DF);
-    const ink = PdfColor.fromInt(0xFF182D3E);
-    const muted = PdfColor.fromInt(0xFF466171);
-    const headerFill = PdfColor.fromInt(0xFFEDF4F3);
-    const alternateFill = PdfColor.fromInt(0xFFF7FAFA);
+    const grid = ReportTheme.line;
+    const ink = ReportTheme.ink;
+    const muted = ReportTheme.muted;
+    const headerFill = ReportTheme.primarySoft;
+    const alternateFill = ReportTheme.alternateRow;
 
     // The PDF table lays out cells from left to right. Reverse both the
     // columns and their widths for the Arabic report.
@@ -308,7 +309,7 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
       alignment: pw.Alignment.center,
       child: pw.Column(mainAxisAlignment: pw.MainAxisAlignment.center, children: [
         pw.Text(_weekday(DateTime(calendarMonth.year, calendarMonth.month, day), !english),
-          style: pw.TextStyle(font: bold, fontSize: wholeMonth ? 7 : 8.5, color: ink)),
+          style: pw.TextStyle(font: bold, fontSize: wholeMonth ? 7.5 : 8.5, color: ink)),
         pw.SizedBox(height: weekdayDateGap),
         pw.Text('${day.toString().padLeft(2, '0')}/${calendarMonth.month.toString().padLeft(2, '0')}',
           textDirection: pw.TextDirection.ltr,
@@ -389,8 +390,8 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
           : '✓: حضور  •  x: غياب  •  !: تعارض  •  —: لا يوجد تسجيل'),
     build: (_) => [
       pw.Row(children: [
-        pw.Expanded(child: cell(english ? 'Total present: $totalPresent' : 'إجمالي الحضور: $totalPresent', heading: true, color: PdfColors.green800)),
-        pw.Expanded(child: cell(english ? 'Total absent: $totalAbsent' : 'إجمالي الغياب: $totalAbsent', heading: true, color: PdfColors.red800)),
+        pw.Expanded(child: cell(english ? 'Total present: $totalPresent' : 'إجمالي الحضور: $totalPresent', heading: true, color: ReportTheme.primary)),
+        pw.Expanded(child: cell(english ? 'Total absent: $totalAbsent' : 'إجمالي الغياب: $totalAbsent', heading: true, color: ReportTheme.absent)),
       ]),
       pw.Table(
         border: pw.TableBorder.all(color: grid, width: .45),
@@ -434,7 +435,7 @@ class _MonthlyAttendanceReportScreenState extends State<MonthlyAttendanceReportS
     'conflict' => '!',
     _ => '—',
   };
-  PdfColor _pdfColor(String? s) { if (_pdfMark(s) == attendancePresentMark) return PdfColors.green700; if (_pdfMark(s) == attendanceAbsentMark) return PdfColors.red700; return PdfColors.grey600; }
+  PdfColor _pdfColor(String? s) { if (_pdfMark(s) == attendancePresentMark) return ReportTheme.primary; if (_pdfMark(s) == attendanceAbsentMark) return ReportTheme.absent; return PdfColors.grey600; }
 
   Widget _legend(String text, Color color) => Row(mainAxisSize: MainAxisSize.min, children: [Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)), const SizedBox(width: 4), Text(text, style: const TextStyle(fontSize: 11))]);
   Color _statusColor(String? s) {
