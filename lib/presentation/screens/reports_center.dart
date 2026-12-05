@@ -1006,7 +1006,8 @@ class _ReportFiltersState extends State<_ReportFiltersScreen> {
       final bytes = await ReportService(context.read<DataService>()).buildOperationalPdfBytes(
         snapshot: snapshot,
         user: user,
-        title: exportLanguage == 'en' ? 'Draft preview — CleanOps' : 'معاينة غير معتمدة — ${_title()}',
+        draft: true,
+        title: exportLanguage == 'en' ? 'Draft preview' : 'معاينة غير معتمدة — ${_title()}',
         languageCode: exportLanguage,
       );
       if (!mounted) return;

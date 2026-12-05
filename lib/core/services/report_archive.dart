@@ -124,6 +124,7 @@ class ReportArchive {
     final generated = m['generatedAt'] ?? row['createdAt'];
     return ReportSnapshot(
       reportId: row['id'] as String,
+      officialReportNumber: '${row['officialReportNumber'] ?? ''}',
       generatedAt: generated is Timestamp
           ? generated.toDate()
           : DateTime.parse(generated.toString()),

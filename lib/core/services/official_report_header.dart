@@ -1,4 +1,4 @@
-import 'package:intl/intl.dart';
+import 'report_format.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
@@ -15,6 +15,7 @@ pw.Widget officialReportHeader({
   pw.ImageProvider? unicefLogo,
   bool english = false,
   List<String> details = const [],
+  String reportNumber = '',
 }) {
   const rule = PdfColor.fromInt(0xFFD3E2DF);
   const green = PdfColor.fromInt(0xFF126354);
@@ -24,9 +25,9 @@ pw.Widget officialReportHeader({
     (municipality.trim(), municipalityLogo),
     (council.trim(), councilLogo),
     (english ? 'UNICEF' : 'اليونيسف', unicefLogo),
-  ].where((institution) => institution.$1.isNotEmpty).toList();
-  final showLogos = institutions.any((institution) => institution.$2 != null);
-  final issueDate = DateFormat('dd/MM/yyyy', 'en').format(issuedAt.toLocal());
+  ].where((institution) => institution.$1.isNotEmpty &&
+      (institution.$1 != (english ? 'UNICEF' : 'اليونيسف') || institution.$2 != null)).toList();
+  final issueDate = ReportFormat.date(ReportFormat.localInstant(issuedAt));
 
   return pw.Directionality(
     textDirection: direction,
@@ -49,7 +50,7 @@ pw.Widget officialReportHeader({
                     child: pw.Padding(
                       padding: const pw.EdgeInsets.symmetric(horizontal: 6),
                       child: pw.Column(children: [
-                        if (showLogos) ...[
+                        if (logo != null) ...[
                           pw.SizedBox(
                             height: 30,
                             child: logo == null ? null : pw.Image(
@@ -67,9 +68,17 @@ pw.Widget officialReportHeader({
             ),
           ),
           pw.SizedBox(height: 10),
-          pw.Text(title, style: pw.TextStyle(font: bold, fontSize: 16, color: ink)),
+          pw.Text(title, textAlign: english ? pw.TextAlign.left : pw.TextAlign.right, style: pw.TextStyle(font: bold, fontSize: 16, color: ink)),
           pw.SizedBox(height: 5),
           pw.Wrap(spacing: 14, runSpacing: 3, children: [
+            if (reportNumber.isNotEmpty)
+              pw.Row(mainAxisSize: pw.MainAxisSize.min, children: [
+                pw.Text(english ? 'Report number: ' : 'رقم التقرير: ',
+                  style: pw.TextStyle(font: regular, fontSize: 8.5, color: ink)),
+                pw.Directionality(textDirection: pw.TextDirection.ltr,
+                  child: pw.Text(reportNumber, textDirection: pw.TextDirection.ltr,
+                    style: pw.TextStyle(font: regular, fontSize: 8.5, color: ink))),
+              ]),
             for (final detail in [
               '${english ? 'Issue date' : 'تاريخ الإصدار'}: $issueDate',
               ...details,

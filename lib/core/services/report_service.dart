@@ -1,3 +1,5 @@
+import 'report_format.dart';
+import 'package:xml/xml.dart';
 import 'dart:convert';
 import 'dart:collection';
 import 'package:archive/archive.dart';
@@ -94,6 +96,7 @@ class ReportSnapshot {
   final String search, containerStatus;
   final List<Map<String, dynamic>> containerRecords, tripRecords;
   final String reportId;
+  final String officialReportNumber;
   final String periodLabel;
   final DateTime generatedAt;
   /// True when records were capped or cannot be attributed to a selected cycle.
@@ -126,6 +129,7 @@ class ReportSnapshot {
     required this.tripsByMunicipality, required this.attendanceByMunicipality, required this.absenceByGroup, required this.containersByMunicipality, required this.containersByGroup, required this.cycles,
     this.selectedMunicipality, this.selectedGroup, this.selectedCycle, this.reportType,
     required this.reportId,
+    this.officialReportNumber = '',
     required this.periodLabel,
     required this.generatedAt,
     this.sourceMayBeIncomplete = false,
@@ -617,29 +621,79 @@ class ReportService {
           ? 'توثيق حالة الشارع قبل التنفيذ${streetName.isEmpty ? '' : ' — $streetName'}'
           : 'توثيق حالة الشارع بعد التنفيذ${streetName.isEmpty ? '' : ' — $streetName'}';
 
-  Future<List<int>> buildOperationalPdfBytes({ReportSnapshot? snapshot, AppUser? user, String title = 'التقرير التشغيلي لمنظومة جمع النفايات', String languageCode = 'ar'}) async {
+  Future<List<int>> buildOperationalPdfBytes({
+    ReportSnapshot? snapshot,
+    AppUser? user,
+    String title = 'التقرير التشغيلي لمنظومة جمع النفايات',
+    String languageCode = 'ar',
+    bool draft = false,
+  }) async {
+    await ReportFormat.initialize();
     final s = snapshot ?? await load(user: user);
-    final regular = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Regular.ttf'));
-    final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'));
-    final selectedMunicipality = s.selectedMunicipality ?? (s.municipalityNames.length == 1 ? s.municipalityNames.first : '');
-    final prefs = await ReportBrandingStore.read(municipality: selectedMunicipality,
-        project: s.selectedCycle ?? '', allowLocalMunicipality: false,
-        allowLocalCouncil: selectedMunicipality.isNotEmpty);
+    final regular = pw.Font.ttf(
+      await rootBundle.load('assets/fonts/NotoSansArabic-Regular.ttf'),
+    );
+    final bold = pw.Font.ttf(
+      await rootBundle.load('assets/fonts/NotoSansArabic-Bold.ttf'),
+    );
+    final symbols = pw.Font.ttf(await rootBundle.load('assets/fonts/ReportSymbols.ttf'));
+    final selectedMunicipality =
+        s.selectedMunicipality ??
+        (s.municipalityNames.length == 1 ? s.municipalityNames.first : '');
+    final prefs = await ReportBrandingStore.read(
+      municipality: selectedMunicipality,
+      project: s.selectedCycle ?? '',
+      allowLocalMunicipality: false,
+      allowLocalCouncil: selectedMunicipality.isNotEmpty,
+    );
     pw.ImageProvider? readLogo(String key) {
       final encoded = prefs.getString(key);
       if (encoded == null || encoded.isEmpty) return null;
-      try { return pw.MemoryImage(base64Decode(encoded)); } catch (_) { return null; }
+      try {
+        return pw.MemoryImage(base64Decode(encoded));
+      } catch (_) {
+        return null;
+      }
     }
+
     final municipalityLogo = readLogo('report_municipality_logo_base64');
     final councilLogo = readLogo('report_council_logo_base64');
     final unicefLogo = readLogo('report_unicef_logo_base64');
-    final configuredMunicipality = prefs.getString('report_municipality_name') ?? '';
-    final municipalityName = selectedMunicipality.isNotEmpty ? selectedMunicipality : configuredMunicipality;
+    final configuredMunicipality =
+        prefs.getString('report_municipality_name') ?? '';
+    final municipalityName = selectedMunicipality.isNotEmpty
+        ? selectedMunicipality
+        : configuredMunicipality;
     final councilName = prefs.getString('report_council_name') ?? '';
-    final projectName = (s.selectedCycle != null && s.selectedCycle!.isNotEmpty) ? s.selectedCycle! : (prefs.getString('report_project_name') ?? '');
-    final exportTitle = languageCode == 'en' ? _englishReportTitle(title) : title;
+    final projectName = (s.selectedCycle != null && s.selectedCycle!.isNotEmpty)
+        ? s.selectedCycle!
+        : (prefs.getString('report_project_name') ?? '');
+    final exportTitle =
+        (languageCode == 'en' ? _englishReportTitle(title) : title)
+            .replaceAll(
+              RegExp(r'\s*[—–-]?\s*CleanOps', caseSensitive: false),
+              '',
+            )
+            .trim();
     final doc = pw.Document();
-    doc.addPage(ReportPdfTemplate(regular: regular, bold: bold, user: user, title: exportTitle, snapshot: s, languageCode: languageCode, municipalityName: municipalityName, councilName: councilName, projectName: projectName, municipalityLogo: municipalityLogo, councilLogo: councilLogo, unicefLogo: unicefLogo).page());
+    doc.addPage(
+      ReportPdfTemplate(
+        draft: draft,
+        symbols: symbols,
+        regular: regular,
+        bold: bold,
+        user: user,
+        title: exportTitle,
+        snapshot: s,
+        languageCode: languageCode,
+        municipalityName: municipalityName,
+        councilName: councilName,
+        projectName: projectName,
+        municipalityLogo: municipalityLogo,
+        councilLogo: councilLogo,
+        unicefLogo: unicefLogo,
+      ).page(),
+    );
     return doc.save();
   }
 
@@ -663,15 +717,76 @@ class ReportService {
     return <int>[0xEF, 0xBB, 0xBF, ...utf8.encode(csv)];
   }
 
-  List<int> buildOperationalExcelBytes(ReportSnapshot s, {String languageCode = 'ar'}) {
+  List<int> buildOperationalExcelBytes(
+    ReportSnapshot s, {
+    String languageCode = 'ar',
+  }) {
     final en = languageCode == 'en';
     final excel = Excel.createExcel();
     final sheet = excel['Report'];
+    excel.setDefaultSheet('Report');
     final rows = ReportContent.rows(s, english: en);
-    for (final row in rows) { sheet.appendRow(row.map((v) => TextCellValue(v)).toList()); }
+    sheet.isRTL = !en;
+    sheet.setColumnWidth(0, 42);
+    sheet.setColumnWidth(1, 70);
+    final metricNames = ReportContent.metrics(s)
+        .map((m) => m.label(en))
+        .toSet();
+    for (var index = 0; index < rows.length; index++) {
+      final row = rows[index];
+      CellValue value = TextCellValue(row[1]);
+      if (row[0] == (en ? 'Generated at' : 'تاريخ الإصدار') ||
+          row[0] == (en ? 'Approved at' : 'تاريخ الاعتماد') && DateTime.tryParse(s.approvalTime ?? '') != null) {
+        value = DateTimeCellValue.fromDateTime(
+          ReportFormat.localInstant(row[0] == (en ? 'Generated at' : 'تاريخ الإصدار') ? s.generatedAt : DateTime.parse(s.approvalTime!)),
+        );
+      } else if (metricNames.contains(row[0]) ||
+          index > 9 && RegExp(r'^\d+$').hasMatch(row[1])) {
+        final number = num.tryParse(row[1]);
+        if (number != null)
+          value = number == number.roundToDouble()
+              ? IntCellValue(number.toInt())
+              : DoubleCellValue(number.toDouble());
+      }
+      sheet.appendRow([TextCellValue(row[0]), value]);
+      final cell = sheet.cell(
+        CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: index),
+      );
+      cell.cellStyle = CellStyle(
+        textWrapping: TextWrapping.WrapText,
+        numberFormat: value is DateTimeCellValue
+            ? NumFormat.custom(formatCode: 'dd/mm/yyyy hh:mm')
+            : NumFormat.standard_0,
+      );
+    }
     final bytes = excel.encode();
     if (bytes == null) throw StateError('تعذر إنشاء ملف Excel.');
-    return bytes;
+    // excel 4.x exposes RTL but not frozen panes. Add the standard OOXML pane.
+    final archive = ZipDecoder().decodeBytes(bytes);
+    final frozen = Archive();
+    for (final file in archive.files) {
+      if (file.name.startsWith('xl/worksheets/') &&
+          file.name.endsWith('.xml')) {
+        final xml = XmlDocument.parse(utf8.decode(file.content as List<int>));
+        for (final view in xml.findAllElements('sheetView')) {
+          view.setAttribute('rightToLeft', en ? '0' : '1');
+          view.children.insert(
+            0,
+            XmlElement(XmlName('pane'), [
+              XmlAttribute(XmlName('ySplit'), '1'),
+              XmlAttribute(XmlName('topLeftCell'), 'A2'),
+              XmlAttribute(XmlName('activePane'), 'bottomLeft'),
+              XmlAttribute(XmlName('state'), 'frozen'),
+            ]),
+          );
+        }
+        final content = utf8.encode(xml.toXmlString());
+        frozen.addFile(ArchiveFile(file.name, content.length, content));
+      } else {
+        frozen.addFile(file);
+      }
+    }
+    return ZipEncoder().encode(frozen)!;
   }
 
   Future<String?> exportOperationalCsv({required ReportSnapshot snapshot, required AppUser user, String languageCode = 'ar'}) async {

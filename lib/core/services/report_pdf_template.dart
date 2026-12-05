@@ -1,3 +1,4 @@
+import 'report_format.dart';
 import 'official_report_footer.dart';
 import 'official_report_header.dart';
 import 'package:pdf/pdf.dart';
@@ -10,8 +11,10 @@ import 'report_ratios.dart';
 class ReportPdfTemplate {
   final pw.Font regular;
   final pw.Font bold;
+  final pw.Font? symbols;
   final AppUser? user;
   final String title;
+  final bool draft;
   final ReportSnapshot snapshot;
   final pw.ImageProvider? logo;
   final pw.ImageProvider? municipalityLogo, councilLogo, unicefLogo;
@@ -19,7 +22,7 @@ class ReportPdfTemplate {
   final String municipalityName, councilName, projectName;
   bool get english => languageCode == 'en';
   String t(String ar, String en) => english ? en : ar;
-  ReportPdfTemplate({required this.regular, required this.bold, required this.user, required this.title, required this.snapshot, this.logo, this.municipalityLogo, this.councilLogo, this.unicefLogo, this.languageCode = 'ar', this.municipalityName = '', this.councilName = '', this.projectName = ''});
+  ReportPdfTemplate({this.draft = false, this.symbols, required this.regular, required this.bold, required this.user, required this.title, required this.snapshot, this.logo, this.municipalityLogo, this.councilLogo, this.unicefLogo, this.languageCode = 'ar', this.municipalityName = '', this.councilName = '', this.projectName = ''});
 
   pw.Widget _kpi(String label, String value) => pw.Container(
     padding: const pw.EdgeInsets.all(9),
@@ -93,7 +96,7 @@ class ReportPdfTemplate {
           style: pw.TextStyle(font: bold, fontSize: 11, color: PdfColors.teal800)),
       for (final ratio in ReportContent.ratios(snapshot)) ...[
         pw.SizedBox(height: 7),
-        pw.Text('${ratio.label(english)}: ${ratio.display(english)}',
+        pw.Text('${ratio.label(english)}: ${ratio.display(english)}${snapshot.sourceMayBeIncomplete ? t(' (جزئي)', ' (partial)') : ''}',
             style: pw.TextStyle(font: bold, fontSize: 9)),
         pw.Text(ratio.basis(english), style: pw.TextStyle(font: regular, fontSize: 8)),
       ],
@@ -120,7 +123,7 @@ class ReportPdfTemplate {
         roles: [t('معدّ التقرير', 'Prepared by'), t('المراجع', 'Reviewed by'),
           t('المعتمد', 'Approved by')],
         names: [snapshot.preparer ?? user?.name ?? '', '',
-          [snapshot.reviewer, snapshot.approvalTime]
+          [snapshot.reviewer, if (snapshot.approvalTime != null) ReportFormat.savedDateTime(snapshot.approvalTime)]
             .whereType<String>().where((value) => value.isNotEmpty).join(' • ')],
       ),
     ];
@@ -128,6 +131,7 @@ class ReportPdfTemplate {
   pw.Widget header(pw.Context context) => officialReportHeader(
     regular: regular, bold: bold, title: title, issuedAt: snapshot.generatedAt,
     english: english,
+    reportNumber: draft ? '' : snapshot.officialReportNumber,
     municipality: municipalityName.isNotEmpty ? municipalityName : snapshot.municipalityNames.join(' • '), council: councilName,
         municipalityLogo: municipalityLogo, councilLogo: councilLogo, unicefLogo: unicefLogo,
     details: [
@@ -137,6 +141,38 @@ class ReportPdfTemplate {
   );
 
   pw.Widget footer(pw.Context context) =>
-      officialReportFooter(context, font: regular, english: english);
-  pw.MultiPage page()=>pw.MultiPage(maxPages:500,pageFormat:PdfPageFormat.a4,margin:const pw.EdgeInsets.fromLTRB(28,32,28,32),textDirection:english ? pw.TextDirection.ltr : pw.TextDirection.rtl,header:header,footer:footer,theme:pw.ThemeData.withFont(base:regular,bold:bold),build:(_)=>build());
+      officialReportFooter(context, font: regular, english: english, note: draft ? t('مسودة — غير معتمد', 'Draft — unapproved') : '');
+  pw.MultiPage page() => pw.MultiPage(
+    maxPages: 500,
+    pageTheme: pw.PageTheme(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.fromLTRB(28, 32, 28, 32),
+      textDirection: english ? pw.TextDirection.ltr : pw.TextDirection.rtl,
+      theme: pw.ThemeData.withFont(base: regular, bold: bold, fontFallback: [if (symbols != null) symbols!]),
+      buildForeground: draft
+          ? (_) => pw.Center(
+              child: pw.Transform.rotate(
+                angle: -.5,
+                child: pw.Opacity(
+                  opacity: .16,
+                  child: pw.Text(
+                    t('مسودة — غير معتمد', 'Draft — unapproved'),
+                    textDirection: english
+                        ? pw.TextDirection.ltr
+                        : pw.TextDirection.rtl,
+                    style: pw.TextStyle(
+                      font: bold,
+                      fontSize: 42,
+                      color: PdfColors.teal800,
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
+    ),
+    header: header,
+    footer: footer,
+    build: (_) => build(),
+  );
 }

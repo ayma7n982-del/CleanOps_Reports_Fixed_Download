@@ -16,6 +16,8 @@ dependencies:
   connectivity_plus: ^6.1.4
   uuid: ^4.5.1
   intl: ^0.20.3
+  image: 4.3.0
+  timezone: ^0.10.1
   image_picker: ^1.1.2
   hive_flutter: ^1.1.0
   geolocator: ^13.0.2
@@ -52,6 +54,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/fonts/ReportSymbols.ttf
     - assets/app_icon.png
     - assets/app_icon_foreground.png
     - assets/brand/cleanops_logo_new.png
