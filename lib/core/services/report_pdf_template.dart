@@ -1,6 +1,7 @@
 import 'report_format.dart';
 import 'official_report_footer.dart';
 import 'official_report_header.dart';
+import 'report_theme.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../models/core_models.dart';
@@ -26,14 +27,14 @@ class ReportPdfTemplate {
 
   pw.Widget _kpi(String label, String value) => pw.Container(
     padding: const pw.EdgeInsets.all(9),
-    decoration: pw.BoxDecoration(color: PdfColors.teal50,
+    decoration: pw.BoxDecoration(color: ReportTheme.primarySoft,
         borderRadius: pw.BorderRadius.circular(7)),
     child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
       pw.Text(label, style: pw.TextStyle(font: regular, fontSize: 8,
-          color: PdfColors.blueGrey700)),
+          color: ReportTheme.muted)),
       pw.SizedBox(height: 5),
       pw.Text(value, style: pw.TextStyle(font: bold, fontSize: 17,
-          color: PdfColors.teal800)),
+          color: ReportTheme.primary)),
     ]));
   pw.Widget _breakdownTable(ReportBreakdown section) {
     final entries = section.values.entries.toList();
@@ -46,9 +47,9 @@ class ReportPdfTemplate {
         pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 5),
           child: pw.Row(children: [
             if (entry.value > 0) pw.Expanded(flex: entry.value,
-              child: pw.Container(height: 5, color: PdfColors.teal700)),
+              child: pw.Container(height: 5, color: ReportTheme.primary)),
             if (maximum - entry.value > 0) pw.Expanded(flex: maximum - entry.value,
-              child: pw.Container(height: 5, color: PdfColors.grey200)),
+              child: pw.Container(height: 5, color: ReportTheme.line)),
           ])),
         pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text('${entry.value} • ${RatioMath.display(RatioMath.percent(entry.value, maximum))}',
             style: pw.TextStyle(font: bold, fontSize: 8))),
@@ -58,12 +59,12 @@ class ReportPdfTemplate {
   pw.Widget _section(String heading,List<pw.Widget> children)=>pw.Container(
     margin:const pw.EdgeInsets.only(top:11),
     padding:const pw.EdgeInsets.all(10),
-    decoration:pw.BoxDecoration(color:PdfColors.grey100,
+    decoration:pw.BoxDecoration(color:ReportTheme.alternateRow,
         borderRadius:pw.BorderRadius.circular(7)),
     child:pw.Column(crossAxisAlignment:pw.CrossAxisAlignment.start,children:[
       pw.Text(heading,style:pw.TextStyle(font:bold,fontSize:11,
-          color:PdfColors.teal800)),
-      pw.Divider(color: PdfColors.teal100),
+          color:ReportTheme.primary)),
+      pw.Divider(color: ReportTheme.line),
       ...children,
     ]));
 
@@ -93,7 +94,7 @@ class ReportPdfTemplate {
           style: pw.TextStyle(font: regular, fontSize: 8)),
       pw.SizedBox(height: 12),
       pw.Text(t('النسب ومؤشرات الأداء', 'Ratios and performance indicators'),
-          style: pw.TextStyle(font: bold, fontSize: 11, color: PdfColors.teal800)),
+          style: pw.TextStyle(font: bold, fontSize: 11, color: ReportTheme.primary)),
       for (final ratio in ReportContent.ratios(snapshot)) ...[
         pw.SizedBox(height: 7),
         pw.Text('${ratio.label(english)}: ${ratio.display(english)}${snapshot.sourceMayBeIncomplete ? t(' (جزئي)', ' (partial)') : ''}',
@@ -102,8 +103,8 @@ class ReportPdfTemplate {
       ],
       for (final section in sections) ...[
         pw.SizedBox(height: 14),
-        pw.Text(section.title, style: pw.TextStyle(font: bold, fontSize: 11, color: PdfColors.teal800)),
-        pw.Divider(color: PdfColors.teal100),
+        pw.Text(section.title, style: pw.TextStyle(font: bold, fontSize: 11, color: ReportTheme.primary)),
+        pw.Divider(color: ReportTheme.line),
         if (section.values.isEmpty) pw.Text(t('لا توجد سجلات', 'No records'),
             style: pw.TextStyle(font: regular, fontSize: 8))
         else _breakdownTable(section),
@@ -111,7 +112,7 @@ class ReportPdfTemplate {
       if (snapshot.legacyCounts == null && (snapshot.reportType == 'containers' || snapshot.reportType == 'trips')) ...[
         pw.SizedBox(height: 14),
         pw.Text(t('السجلات المطابقة للفلاتر', 'Records matching filters'),
-            style: pw.TextStyle(font: bold, fontSize: 11, color: PdfColors.teal800)),
+            style: pw.TextStyle(font: bold, fontSize: 11, color: ReportTheme.primary)),
         pw.Table(columnWidths: {0: const pw.FlexColumnWidth(1), 1: const pw.FlexColumnWidth(3)},
           children: [for (final row in ReportContent.recordRows(snapshot, english: english)) pw.TableRow(
             children: [for (final value in row) pw.Padding(padding: const pw.EdgeInsets.all(4),

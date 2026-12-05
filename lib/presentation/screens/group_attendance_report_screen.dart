@@ -1,6 +1,7 @@
 import '../../core/services/official_report_footer.dart';
 import '../../core/services/attendance_report_display.dart';
 import '../../core/services/official_report_header.dart';
+import '../../core/services/report_theme.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -280,12 +281,12 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
       'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد',
     ];
 
-    const ink = PdfColor.fromInt(0xFF182D3E);
-    const muted = PdfColor.fromInt(0xFF466171);
-    const headerFill = PdfColor.fromInt(0xFFEDF4F3);
-    const alternateFill = PdfColor.fromInt(0xFFF7FAFA);
-    const grid = PdfColor.fromInt(0xFFD3E2DF);
-    const green = PdfColor.fromInt(0xFF126354);
+    const ink = ReportTheme.ink;
+    const muted = ReportTheme.muted;
+    const headerFill = ReportTheme.primarySoft;
+    const alternateFill = ReportTheme.alternateRow;
+    const grid = ReportTheme.line;
+    const green = ReportTheme.primary;
     final margin = weekly ? 30.0 : 28.0;
     final headerHeight = weekly ? 30.0 : 42.0;
     final rowHeight = weekly ? 22.0 : 28.0;
@@ -330,11 +331,11 @@ class _GroupAttendanceReportScreenState extends State<GroupAttendanceReportScree
     };
 
     pw.Widget statusCell(String value) {
-      final color = value == 'غ' ? PdfColors.red800 : value == '—' ? muted : ink;
+      final color = value == 'غ' ? ReportTheme.absent : value == '—' ? muted : ink;
       if (!weekly) return cell(attendanceDisplayMark(value, english: english), color: color);
       final fill = switch (value) {
-        'ح' => PdfColors.green50,
-        'غ' => PdfColors.red50,
+        'ح' => ReportTheme.primarySoft,
+        'غ' => ReportTheme.absentSoft,
         'إ' => PdfColors.amber50,
         'م' => PdfColors.blue50,
         _ => null,
